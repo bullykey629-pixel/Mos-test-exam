@@ -15,13 +15,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
+import com.google.android.gms.common.api.ApiException
 import com.mosttest.app.BuildConfig
 import com.mosttest.app.RazorpayCheckoutBridge
 import com.mosttest.app.data.ActiveSubscription
@@ -39,6 +38,7 @@ import com.mosttest.app.data.SubscriptionPaymentEntry
 import com.mosttest.app.data.SubscriptionPlanOption
 import com.mosttest.app.data.TestResultSummary
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
@@ -46,6 +46,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 private fun getInstalledApkSha1(context: Context): String {
     return try {
@@ -122,64 +129,85 @@ fun MostTestApp() {
         liveRooms = api.fetchLiveRooms()
     }
 
-    fun signInWithGoogle() {
-        val activity = context as? Activity
-        if (activity == null) {
-            authError = "Unable to open Google Sign-In dialog."
-            return
+    LaunchedEffect(signedInUser?.idToken, signedInUser?.firebaseIdToken) {
+        val currentUser = signedInUser
+        if (currentUser != null && !currentUser.isGuest && currentUser.firebaseIdToken.isBlank() && currentUser.idToken.isNotBlank()) {
+            val fbAuth = withTimeoutOrNull(10_000L) {
+                api.exchangeGoogleTokenForFirebase(currentUser.idToken)
+            }
+            if (fbAuth != null && signedInUser?.email == currentUser.email) {
+                val updated = currentUser.copy(
+                    firebaseIdToken = fbAuth.first,
+                    firebaseRefreshToken = fbAuth.second,
+                    firebaseUid = fbAuth.third
+                )
+                storage.saveUser(updated)
+                signedInUser = updated
+            }
         }
+    }
+
+    val googleSignInClient = remember(context) {
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            .requestEmail()
+            .requestProfile()
+            .build()
+        GoogleSignIn.getClient(context, gso)
+    }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        authProcessing = false
+        try {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            val gAccount = task.getResult(ApiException::class.java)
+            val account = SignedInAccount(
+                displayName = gAccount.displayName ?: gAccount.givenName ?: "Student",
+                email = gAccount.email ?: "student@mosttest.app",
+                idToken = gAccount.idToken.orEmpty()
+            )
+            storage.saveUser(account)
+            storage.saveCandidateName(account.displayName)
+            signedInUser = account
+            authError = null
+        } catch (e: ApiException) {
+            val code = e.statusCode
+            val codeName = GoogleSignInStatusCodes.getStatusCodeString(code)
+            val activity = context.findActivity()
+            val apkSha1 = if (activity != null) getInstalledApkSha1(activity) else "unknown"
+            authError = when (code) {
+                GoogleSignInStatusCodes.SIGN_IN_CANCELLED ->
+                    "Google Sign-In cancel ho gaya ($codeName). Aage badhne ke liye apna Google account choose karke continue karein."
+                GoogleSignInStatusCodes.DEVELOPER_ERROR ->
+                    "Developer Error (10): Firebase me package 'com.mosttest.app' aur is APK ka SHA-1 match hona chahiye.\nAPK SHA-1: $apkSha1"
+                GoogleSignInStatusCodes.SIGN_IN_FAILED ->
+                    "Google Sign-In Failed (12500): Firebase Console → Authentication → Sign-in method me Google aur OAuth Consent Screen check karein.\nAPK SHA-1: $apkSha1"
+                GoogleSignInStatusCodes.NETWORK_ERROR ->
+                    "Network error: Internet connection check karke dubara try karein."
+                else ->
+                    "Google Sign-In error ($code: $codeName)\nAPK SHA-1: $apkSha1"
+            }
+        } catch (e: Exception) {
+            authError = e.localizedMessage ?: "Google Sign-In failed. Please try again."
+        }
+    }
+
+    fun signInWithGoogle() {
         val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
         if (clientId.isBlank()) {
             authError = "Google Web Client ID is not configured."
             return
         }
-        scope.launch {
-            authProcessing = true
-            authError = null
+        authProcessing = true
+        authError = null
+        googleSignInClient.signOut().addOnCompleteListener {
             try {
-                val credentialManager = CredentialManager.create(activity)
-                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId)
-                    .build()
-                val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(signInOption)
-                    .build()
-                val response = credentialManager.getCredential(request = request, context = activity)
-                val cred = response.credential
-                if (cred is CustomCredential &&
-                    cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-                ) {
-                    val gCred = GoogleIdTokenCredential.createFrom(cred.data)
-                    val fbAuth = api.exchangeGoogleTokenForFirebase(gCred.idToken)
-                    val account = SignedInAccount(
-                        displayName = gCred.displayName ?: "Student",
-                        email = gCred.id,
-                        idToken = gCred.idToken,
-                        firebaseIdToken = fbAuth?.first.orEmpty(),
-                        firebaseRefreshToken = fbAuth?.second.orEmpty(),
-                        firebaseUid = fbAuth?.third.orEmpty()
-                    )
-                    storage.saveUser(account)
-                    storage.saveCandidateName(account.displayName)
-                    signedInUser = account
-                } else {
-                    authError = "Unexpected credential returned by Google. Please try again."
-                }
-            } catch (_: GetCredentialCancellationException) {
-                authError = null
-            } catch (e: GetCredentialException) {
-                val raw = e.errorMessage?.toString().orEmpty().ifBlank { e.type }
-                val apkSha1 = getInstalledApkSha1(activity)
-                val expectedSha1 = "3D:13:58:AB:4E:19:E8:E7:A7:46:E9:8F:AA:3A:98:DB:07:C3:58:49"
-                authError = if (apkSha1 != "unknown" && !apkSha1.equals(expectedSha1, ignoreCase = true)) {
-                    "APK ka SHA-1 alag hai (GitHub ne naya temp keystore use kiya). Firebase me ye SHA-1 add karein:\n$apkSha1\n\nError: $raw"
-                } else {
-                    "Google Sign-In error: $raw\nAPK SHA-1: $apkSha1\nPackage: ${activity.packageName}"
-                }
+                googleSignInLauncher.launch(googleSignInClient.signInIntent)
             } catch (e: Exception) {
-                val apkSha1 = getInstalledApkSha1(activity)
-                authError = "${e.localizedMessage ?: "Google Sign-In failed."}\nAPK SHA-1: $apkSha1"
-            } finally {
                 authProcessing = false
+                authError = e.localizedMessage ?: "Unable to open Google Sign-In."
             }
         }
     }
@@ -213,28 +241,26 @@ fun MostTestApp() {
             authError = authError,
             onSignInWithGoogle = { signInWithGoogle() }
         )
-        return
-    }
-
-    if (showPassDialog) {
-        SubscriptionPassDialog(
-            user = signedInUser,
-            freeTestsRemaining = freeTestsRemaining,
-            activeSubscription = activeSubscription,
-            payments = payments,
-            pendingLabel = pendingPassLabel,
-            isProcessing = payProcessing,
-            paymentError = payError,
-            onDismiss = {
-                if (!payProcessing) {
-                    showPassDialog = false
-                    payError = null
-                    pendingPassLabel = null
-                    pendingPassAction = null
-                }
-            },
-            onActivatePlan = { plan: SubscriptionPlanOption, method: String, upiId: String ->
-                val activity = context as? Activity
+    } else {
+        if (showPassDialog) {
+            SubscriptionPassDialog(
+                user = signedInUser,
+                freeTestsRemaining = freeTestsRemaining,
+                activeSubscription = activeSubscription,
+                payments = payments,
+                pendingLabel = pendingPassLabel,
+                isProcessing = payProcessing,
+                paymentError = payError,
+                onDismiss = {
+                    if (!payProcessing) {
+                        showPassDialog = false
+                        payError = null
+                        pendingPassLabel = null
+                        pendingPassAction = null
+                    }
+                },
+                onActivatePlan = { plan: SubscriptionPlanOption, method: String, upiId: String ->
+                    val activity = context.findActivity()
                 val currentUser = signedInUser
                 if (activity == null || currentUser == null) {
                     payError = "Please sign in with Google before paying."
@@ -378,6 +404,7 @@ fun MostTestApp() {
             },
             onSignOut = {
                 RazorpayCheckoutBridge.clear()
+                googleSignInClient.signOut()
                 storage.saveUser(null)
                 signedInUser = null
                 showPassDialog = false
@@ -709,5 +736,6 @@ fun MostTestApp() {
                 }
             }
         }
+    }
     }
 }

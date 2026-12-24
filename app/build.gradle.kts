@@ -131,10 +131,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
 
-    // Native Android Google Sign-In via Credential Manager (Zero WebView)
+    // Native Android Google Sign-In (Zero WebView)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 
     // Live Razorpay Android Checkout SDK
     implementation("com.razorpay:checkout:1.6.41")

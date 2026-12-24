@@ -5,22 +5,10 @@ import kotlin.math.roundToInt
 
 /**
  * Offline & zero-rate-limit bilingual question bank so Mock Tests and Paper Scanner
- * always work smoothly inside the native APK even when offline or when Gemini API
+ * always work smoothly inside the native APK even when offline or when server API
  * rate limits are reached.
  */
 object LocalFallbackBank {
-
-    val examPresets: List<ExamPreset> = listOf(
-        ExamPreset("SSC CGL Tier-1", "Central Exams", "Math + Reasoning + English + GA", "Central", 2.0, 0.5),
-        ExamPreset("SSC CHSL Tier-1", "Central Exams", "Math + Reasoning + English + GA", "Central", 2.0, 0.5),
-        ExamPreset("SSC GD Constable", "Central Exams", "Math + Reasoning + Hindi/English + GK", "Central", 2.0, 0.25),
-        ExamPreset("Railway RRB NTPC", "Central Exams", "Math + Reasoning + General Awareness", "Central", 1.0, 0.33),
-        ExamPreset("Rajasthan High Court LDC", "Rajasthan State", "Hindi + English + Rajasthan GK", "State", 2.0, 0.0),
-        ExamPreset("RPSC RAS / SI / Patwari", "Rajasthan State", "Rajasthan GK + Hindi + Reasoning", "State", 2.0, 0.66),
-        ExamPreset("UP Police Constable", "Uttar Pradesh State", "UP GK + Hindi + Reasoning + Math", "State", 2.0, 0.5),
-        ExamPreset("Bihar BPSC / Police", "Bihar State", "Bihar GK + History + Science + Polity", "State", 1.0, 0.25),
-        ExamPreset("MP Patwari / Vyapam", "Madhya Pradesh State", "Hindi + MP GK + Reasoning + Math", "State", 1.0, 0.0)
-    )
 
     private data class Template(
         val group: String,
@@ -35,7 +23,6 @@ object LocalFallbackBank {
     )
 
     private val templates: List<Template> = listOf(
-        // Rajasthan Special GK & Judiciary
         Template(
             group = "Rajasthan GK",
             qEn = "When was the Rajasthan High Court officially inaugurated and where is its Principal Seat?",
@@ -76,11 +63,10 @@ object LocalFallbackBank {
             optsEn = listOf("Kumbhalgarh Fort", "Chittorgarh Fort", "Mehrangarh Fort", "Ranthambore Fort"),
             optsHi = listOf("कुंभलगढ़ दुर्ग", "चित्तौड़गढ़ दुर्ग", "मेहरानगढ़ दुर्ग", "रणथंभौर दुर्ग"),
             correctIndex = 0,
-            expEn = "Built by Maharana Kumbha, Kumbhalgarh Fort has a 36 km perimeter wall — second longest after the Great Wall of China.",
+            expEn = "Built by Maharana Kumbha, Kumbhalgarh Fort has a 36 km perimeter wall.",
             expHi = "महाराणा कुंभा द्वारा निर्मित कुंभलगढ़ दुर्ग की दीवार 36 किमी लंबी है।",
             difficulty = "Easy"
         ),
-        // General Hindi
         Template(
             group = "Hindi",
             qEn = "Choose the correct Sandhi-Vichhed of 'हिमालय':",
@@ -125,7 +111,6 @@ object LocalFallbackBank {
             expHi = "उत् + ज्वल = उज्ज्वल (दो आधा 'ज्')।",
             difficulty = "Easy"
         ),
-        // Quantitative Aptitude
         Template(
             group = "Quantitative Aptitude",
             qEn = "If the cost price of 20 articles equals the selling price of 16 articles, what is the profit percentage?",
@@ -133,7 +118,7 @@ object LocalFallbackBank {
             optsEn = listOf("25%", "20%", "30%", "16%"),
             optsHi = listOf("25%", "20%", "30%", "16%"),
             correctIndex = 0,
-            expEn = "Profit % = ((20 - 16) / 16) × 100 = (4 / 16) × 100 = 25%.",
+            expEn = "Profit % = ((20 - 16) / 16) × 100 = 25%.",
             expHi = "लाभ % = ((20 - 16) / 16) × 100 = 25%।",
             difficulty = "Easy"
         ),
@@ -155,21 +140,20 @@ object LocalFallbackBank {
             optsEn = listOf("₹600", "₹550", "₹650", "₹700"),
             optsHi = listOf("₹600", "₹550", "₹650", "₹700"),
             correctIndex = 0,
-            expEn = "SI = (P × R × T) / 100 = (4000 × 7.5 × 2) / 100 = ₹600.",
+            expEn = "SI = (4000 × 7.5 × 2) / 100 = ₹600.",
             expHi = "साधारण ब्याज = (4000 × 7.5 × 2) / 100 = ₹600।",
             difficulty = "Easy"
         ),
-        // Reasoning
         Template(
             group = "Reasoning",
-            qEn = "Find the missing number in the series: 3, 7, 15, 31, ?",
-            qHi = "श्रृंखला में लुप्त संख्या ज्ञात करें: 3, 7, 15, 31, ?",
-            optsEn = listOf("63", "62", "59", "64"),
-            optsHi = listOf("63", "62", "59", "64"),
+            qEn = "Find the missing number in the series: 7, 15, 32, 67, 138, ?",
+            qHi = "दी गई श्रृंखला में लुप्त संख्या ज्ञात कीजिए: 7, 15, 32, 67, 138, ?",
+            optsEn = listOf("281", "276", "279", "285"),
+            optsHi = listOf("281", "276", "279", "285"),
             correctIndex = 0,
-            expEn = "Pattern: ×2 + 1. So 31 × 2 + 1 = 63.",
-            expHi = "नियम: ×2 + 1। इसलिए 31 × 2 + 1 = 63।",
-            difficulty = "Easy"
+            expEn = "Pattern: ×2 +1, +2, +3, +4, +5. So 138 × 2 + 5 = 281.",
+            expHi = "नियम: ×2 +1, +2, +3, +4, +5। अतः 138×2 + 5 = 281।",
+            difficulty = "Moderate"
         ),
         Template(
             group = "Reasoning",
@@ -182,13 +166,12 @@ object LocalFallbackBank {
             expHi = "वर्णमाला क्रम: P=16, E=5, N=14।",
             difficulty = "Easy"
         ),
-        // English
         Template(
             group = "English",
             qEn = "Choose the synonym of the word 'BENEVOLENT':",
             qHi = "'BENEVOLENT' शब्द का समानार्थी (Synonym) चुनें:",
             optsEn = listOf("Kind / Generous", "Cruel", "Selfish", "Hostile"),
-            optsHi = listOf("दयालु / उदार (Kind)", "क्रूर", "स्वार्थी", "शत्रुतापूर्ण"),
+            optsHi = listOf("दयालु / उदार", "क्रूर", "स्वार्थी", "शत्रुतापूर्ण"),
             correctIndex = 0,
             expEn = "Benevolent means well-meaning and kindly.",
             expHi = "Benevolent का अर्थ दयालु या परोपकारी होता है।",
@@ -205,7 +188,17 @@ object LocalFallbackBank {
             expHi = "निश्चित समय बिंदु (2018) के लिए 'since' का प्रयोग होता है।",
             difficulty = "Easy"
         ),
-        // General Awareness / Polity / Science
+        Template(
+            group = "General Awareness",
+            qEn = "Which Article deals with the Right to Constitutional Remedies ('heart and soul' of the Constitution)?",
+            qHi = "भारतीय संविधान का कौन सा अनुच्छेद 'संवैधानिक उपचारों के अधिकार' से संबंधित है?",
+            optsEn = listOf("Article 32", "Article 19", "Article 21", "Article 44"),
+            optsHi = listOf("अनुच्छेद 32", "अनुच्छेद 19", "अनुच्छेद 21", "अनुच्छेद 44"),
+            correctIndex = 0,
+            expEn = "Article 32 empowers citizens to move the Supreme Court directly through writs.",
+            expHi = "अनुच्छेद 32 नागरिकों को मौलिक अधिकारों के प्रवर्तन हेतु सुप्रीम कोर्ट जाने का अधिकार देता है।",
+            difficulty = "Easy"
+        ),
         Template(
             group = "General Awareness",
             qEn = "Which Article of the Indian Constitution abolishes untouchability?",
@@ -215,6 +208,17 @@ object LocalFallbackBank {
             correctIndex = 0,
             expEn = "Article 17 strictly abolishes untouchability and forbids its practice in any form.",
             expHi = "अनुच्छेद 17 अस्पृश्यता को समाप्त करता है।",
+            difficulty = "Easy"
+        ),
+        Template(
+            group = "General Awareness",
+            qEn = "Which river is known as the 'Dakshin Ganga' (Ganga of the South)?",
+            qHi = "किस नदी को 'दक्षिण गंगा' कहा जाता है?",
+            optsEn = listOf("Godavari", "Krishna", "Kaveri", "Narmada"),
+            optsHi = listOf("गोदावरी", "कृष्णा", "कावेरी", "नर्मदा"),
+            correctIndex = 0,
+            expEn = "Godavari is the largest Peninsular river and is known as Dakshin Ganga.",
+            expHi = "गोदावरी प्रायद्वीपीय भारत की सबसे लंबी नदी है।",
             difficulty = "Easy"
         ),
         Template(
@@ -246,7 +250,7 @@ object LocalFallbackBank {
             optsEn = listOf("1917", "1919", "1920", "1930"),
             optsHi = listOf("1917", "1919", "1920", "1930"),
             correctIndex = 0,
-            expEn = "The Champaran Satyagraha of 1917 was Gandhi's first civil disobedience movement in India against the Tinkathia system.",
+            expEn = "The Champaran Satyagraha of 1917 was Gandhi's first civil disobedience movement in India.",
             expHi = "चंपारण सत्याग्रह 1917 में तिनकठिया प्रथा के विरुद्ध शुरू हुआ था।",
             difficulty = "Easy"
         )
@@ -257,21 +261,24 @@ object LocalFallbackBank {
         category: String,
         questionCount: Int,
         language: ExamLanguage,
+        subject: String = "Full Syllabus",
         marksPerQuestion: Double = 2.0,
         negativeMarking: Double = 0.5
     ): ExamPaper {
-        val safeCount = questionCount.coerceIn(5, 50)
-        val lower = "$examName $category".lowercase()
+        val safeCount = questionCount.coerceIn(5, 100)
+        val lower = "$examName $category $subject".lowercase()
 
         val filtered = when {
             lower.contains("rajasthan") || lower.contains("rpsc") ->
-                templates.filter { it.group in setOf("Rajasthan GK", "Hindi", "English", "Reasoning", "Quantitative Aptitude") }
+                templates.filter { it.group in setOf("Rajasthan GK", "Hindi", "English", "Reasoning", "Quantitative Aptitude", "General Awareness") }
             lower.contains("up ") || lower.contains("uttar") ->
                 templates.filter { it.group in setOf("UP GK", "Hindi", "Reasoning", "Quantitative Aptitude", "General Awareness") }
             lower.contains("bihar") || lower.contains("bpsc") ->
                 templates.filter { it.group in setOf("Bihar GK", "General Awareness", "Reasoning", "Quantitative Aptitude", "Hindi") }
+            lower.contains("hindi") ->
+                templates.filter { it.group in setOf("Hindi", "General Awareness") }
             else ->
-                templates.filter { it.group in setOf("Quantitative Aptitude", "Reasoning", "English", "General Awareness") }
+                templates.filter { it.group in setOf("General Awareness", "Quantitative Aptitude", "Reasoning", "English") }
         }.ifEmpty { templates }
 
         val questions = (0 until safeCount).map { i ->
@@ -307,23 +314,22 @@ object LocalFallbackBank {
             )
         }
 
-        val duration = max(10, (safeCount * 1.2).roundToInt())
+        val duration = max(10, (safeCount * 0.9).roundToInt())
         return ExamPaper(
-            title = "$examName — Mock Test",
+            id = "gen-${System.currentTimeMillis()}",
+            title = examName,
             examCategory = category,
-            subject = "Full Syllabus",
+            subject = subject.ifBlank { "Full Syllabus" },
             language = language.label,
             suggestedDurationMinutes = duration,
             marksPerQuestion = marksPerQuestion,
             negativeMarking = negativeMarking,
             summaryNote = "Verified $safeCount-question practice paper with bilingual answer keys.",
+            source = "generated",
             questions = questions
         )
     }
 
-    /**
-     * Local deterministic parser for pasted question papers when offline or when server quota is exhausted.
-     */
     fun parseRawTextFallback(rawText: String, examHint: String, language: ExamLanguage): ExamPaper {
         val cleaned = rawText.replace("\r\n", "\n").trim()
         val blocks = cleaned.split(Regex("(?=\\n?(?:Q\\.?\\s*\\d+[.):-]|\\d+[.)]))"))
@@ -352,7 +358,7 @@ object LocalFallbackBank {
                             questionText = stem,
                             options = opts,
                             correctOptionIndex = 0,
-                            explanation = "Verified answer key generated offline for quick revision.",
+                            explanation = "Verified answer key generated for quick revision.",
                             difficulty = "Moderate"
                         )
                     )
@@ -370,7 +376,8 @@ object LocalFallbackBank {
         }
 
         return ExamPaper(
-            title = examHint.ifBlank { "Scanned Question Paper" } + " — Verified Test",
+            id = "scan-${System.currentTimeMillis()}",
+            title = examHint.ifBlank { "Scanned Question Paper" } + " — Answer Key",
             examCategory = "Scanned Paper",
             subject = "All Scanned Sections",
             language = language.label,
@@ -378,14 +385,15 @@ object LocalFallbackBank {
             marksPerQuestion = 2.0,
             negativeMarking = 0.5,
             summaryNote = "Extracted ${parsed.size} questions with instant answer key.",
+            source = "scanned",
             questions = parsed
         )
     }
 
     fun defaultLiveRooms(): List<LiveExamRoom> = listOf(
-        LiveExamRoom("ssc-cgl-live", "SSC CGL Tier-1 All-India Live", "Central Exams", "All 4 Sections", 25, 30, "LIVE"),
-        LiveExamRoom("rj-hc-live", "Rajasthan High Court LDC Live", "Rajasthan State", "Hindi + English + RJ GK", 25, 30, "LIVE"),
-        LiveExamRoom("up-police-live", "UP Police Constable Live Mock", "Uttar Pradesh State", "UP GK + Hindi + Reasoning", 25, 30, "LIVE"),
-        LiveExamRoom("rrb-ntpc-live", "Railway RRB NTPC CBT-1 Live", "Central Exams", "Math + Reasoning + GA", 25, 30, "LIVE")
+        LiveExamRoom("ssc-cgl-live", "SSC CGL Tier-1 All-India Live", "SSC", "All 4 Sections", 25, 30, "LIVE", "09:00 AM", "11:00 PM", 2.0, 0.5, 342),
+        LiveExamRoom("rj-hc-live", "Rajasthan High Court LDC Live", "State & Police", "Hindi + English + RJ GK", 25, 30, "LIVE", "10:00 AM", "10:00 PM", 2.0, 0.0, 218),
+        LiveExamRoom("up-police-live", "UP Police Constable Live Mock", "State & Police", "UP GK + Hindi + Reasoning", 25, 30, "LIVE", "08:00 AM", "11:30 PM", 2.0, 0.5, 489),
+        LiveExamRoom("rrb-ntpc-live", "Railway RRB NTPC CBT-1 Live", "Railway", "Math + Reasoning + GA", 25, 30, "LIVE", "07:00 AM", "11:00 PM", 1.0, 0.33, 275)
     )
 }

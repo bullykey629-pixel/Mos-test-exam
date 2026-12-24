@@ -12,6 +12,7 @@ data class ExamQuestion(
 )
 
 data class ExamPaper(
+    val id: String = "paper-${System.currentTimeMillis()}",
     val title: String,
     val examCategory: String,
     val subject: String,
@@ -20,16 +21,38 @@ data class ExamPaper(
     val marksPerQuestion: Double,
     val negativeMarking: Double,
     val summaryNote: String,
+    val source: String = "generated",
+    val createdAt: String = "",
     val questions: List<ExamQuestion>
 )
 
 data class ExamPreset(
+    val id: String,
     val name: String,
     val category: String,
-    val subject: String,
-    val level: String,
+    val subjects: List<String>,
+    val defaultQuestionCount: Int = 15,
+    val durationMinutes: Int = 15,
     val marksPerQuestion: Double = 2.0,
-    val negativeMarking: Double = 0.5
+    val negativeMarking: Double = 0.5,
+    val description: String = ""
+)
+
+data class StateExamOption(
+    val id: String,
+    val examName: String,
+    val shortLabel: String,
+    val subjects: String,
+    val marksPerQuestion: Double,
+    val negativeMarking: Double
+)
+
+data class StateJobGroup(
+    val stateCode: String,
+    val stateName: String,
+    val stateNameHi: String,
+    val region: String,
+    val exams: List<StateExamOption>
 )
 
 data class LiveExamRoom(
@@ -39,10 +62,48 @@ data class LiveExamRoom(
     val subject: String,
     val questionCount: Int,
     val durationMinutes: Int,
-    val status: String
+    val status: String,
+    val startTimeLabel: String = "09:00 AM",
+    val endTimeLabel: String = "11:00 PM",
+    val marksPerQuestion: Double = 2.0,
+    val negativeMarking: Double = 0.5,
+    val activeLearners: Int = 128
+)
+
+data class ScheduledTestSlot(
+    val id: String,
+    val startTime: String,
+    val endTime: String,
+    val subject: String,
+    val examName: String,
+    val questionCount: Int = 15,
+    val language: String = "bilingual",
+    val bookTitle: String = "",
+    val chapterTitle: String = "",
+    val notifyEnabled: Boolean = true,
+    val completedDateKey: String = ""
+)
+
+data class BookChapter(
+    val chapterNumber: Int,
+    val title: String,
+    val keyTopics: String,
+    val completed: Boolean = false,
+    val lastScorePercent: Int? = null
+)
+
+data class BookPlan(
+    val id: String,
+    val bookTitle: String,
+    val subject: String,
+    val examTarget: String,
+    val language: String = "bilingual",
+    val activeChapterIndex: Int = 0,
+    val chapters: List<BookChapter>
 )
 
 data class TestResultSummary(
+    val id: String = "attempt-${System.currentTimeMillis()}",
     val paper: ExamPaper,
     val answers: Map<Int, Int>,
     val correctCount: Int,
@@ -51,17 +112,43 @@ data class TestResultSummary(
     val netScore: Double,
     val maxScore: Double,
     val accuracyPercent: Int,
-    val timeTakenSeconds: Int
+    val timeTakenSeconds: Int,
+    val submittedAt: String = "",
+    val liveRank: Int? = null
+)
+
+data class SavedAttemptRecord(
+    val id: String,
+    val paperId: String,
+    val paperTitle: String,
+    val examCategory: String,
+    val netScore: Double,
+    val maxScore: Double,
+    val correctCount: Int,
+    val wrongCount: Int,
+    val skippedCount: Int,
+    val accuracyPercent: Int,
+    val timeTakenSeconds: Int,
+    val submittedAt: String
 )
 
 data class SignedInAccount(
     val displayName: String,
     val email: String,
-    val idToken: String
+    val idToken: String = "",
+    val isGuest: Boolean = false
 )
 
 enum class ExamLanguage(val apiValue: String, val label: String) {
     BILINGUAL("bilingual", "Bilingual"),
     ENGLISH("english", "English"),
     HINDI("hindi", "हिन्दी")
+}
+
+enum class MainNavTab(val shortLabel: String, val topBarTitle: String) {
+    HOME("Home", "Most Test"),
+    LIVE("Live", "Live Rank Tests"),
+    SCHEDULE("Schedule", "Daily Timetable"),
+    SCANNER("Scan", "Paper Scanner"),
+    PAPERS("Papers", "My Saved Papers")
 }

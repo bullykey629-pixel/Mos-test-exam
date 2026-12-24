@@ -24,54 +24,57 @@ class MostTestApi {
 
     fun hasRemoteServer(): Boolean = baseUrl.startsWith("https://") || baseUrl.startsWith("http://")
 
-    suspend fun generateExam(preset: ExamPreset, questionCount: Int, language: ExamLanguage): ExamPaper =
-        withContext(Dispatchers.IO) {
-            if (!hasRemoteServer()) {
-                return@withContext LocalFallbackBank.generatePaper(
-                    examName = preset.name,
-                    category = preset.category,
-                    questionCount = questionCount,
-                    language = language,
-                    marksPerQuestion = preset.marksPerQuestion,
-                    negativeMarking = preset.negativeMarking
-                )
-            }
-            try {
-                val payload = JSONObject()
-                    .put("examName", preset.name)
-                    .put("category", preset.category)
-                    .put("subject", preset.subject)
-                    .put("questionCount", questionCount)
-                    .put("language", language.apiValue)
-                    .put("marksPerQuestion", preset.marksPerQuestion)
-                    .put("negativeMarking", preset.negativeMarking)
-
-                val req = Request.Builder()
-                    .url("$baseUrl/api/generate-exam")
-                    .post(payload.toString().toRequestBody(jsonType))
-                    .header("Accept", "application/json")
-                    .build()
-
-                client.newCall(req).execute().use { res ->
-                    if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
-                    val body = res.body?.string().orEmpty()
-                    val paperObj = JSONObject(body).optJSONObject("paper")
-                        ?: throw IllegalStateException("Missing paper payload")
-                    val parsed = parsePaper(paperObj)
-                    if (parsed.questions.isNotEmpty()) parsed
-                    else LocalFallbackBank.generatePaper(preset.name, preset.category, questionCount, language)
-                }
-            } catch (_: Exception) {
-                LocalFallbackBank.generatePaper(
-                    examName = preset.name,
-                    category = preset.category,
-                    questionCount = questionCount,
-                    language = language,
-                    marksPerQuestion = preset.marksPerQuestion,
-                    negativeMarking = preset.negativeMarking
-                )
-            }
+    suspend fun generateExam(
+        examName: String,
+        category: String,
+        subject: String,
+        questionCount: Int,
+        language: ExamLanguage,
+        difficulty: String = "exam-level",
+        marksPerQuestion: Double = 2.0,
+        negativeMarking: Double = 0.5
+    ): ExamPaper = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) {
+            return@withContext LocalFallbackBank.generatePaper(
+                examName = examName,
+                category = category,
+                questionCount = questionCount,
+                language = language,
+                subject = subject,
+                marksPerQuestion = marksPerQuestion,
+                negativeMarking = negativeMarking
+            )
         }
+        try {
+            val payload = JSONObject()
+                .put("examName", examName)
+                .put("category", category)
+                .put("subject", subject)
+                .put("difficulty", difficulty)
+                .put("questionCount", questionCount)
+                .put("language", language.apiValue)
+                .put("marksPerQuestion", marksPerQuestion)
+                .put("negativeMarking", negativeMarking)
+
+            val req = Request.Builder()
+                .url("$baseUrl/api/generate-exam")
+                .post(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .build()
+
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+                val body = res.body?.string().orEmpty()
+                val paperObj = JSONObject(body).optJSONObject("paper")
+                    ?: throw IllegalStateException("Missing paper payload")
+                val parsed = parsePaper(paperObj)
+                if (parsed.questions.isNotEmpty()) parsed
+                else LocalFallbackBank.generatePaper(examName, category, questionCount, language, subject, marksPerQuestion, negativeMarking)
+            }
+        } catch (_: Exception) {
+            LocalFallbackBank.generatePaper(examName, category, questionCount, language, subject, marksPerQuestion, negativeMarking)
+        }
+    }
 
     suspend fun scanPaper(
         rawText: String,
@@ -124,9 +127,7 @@ class MostTestApi {
         userSelectedIndex: Int?,
         language: ExamLanguage
     ): String = withContext(Dispatchers.IO) {
-        if (!hasRemoteServer()) {
-            return@withContext question.explanation
-        }
+        if (!hasRemoteServer()) return@withContext question.explanation
         try {
             val payload = JSONObject()
                 .put("questionText", question.questionText)
@@ -136,7 +137,6 @@ class MostTestApi {
             if (userSelectedIndex != null) {
                 payload.put("userSelectedIndex", userSelectedIndex)
             }
-
             val req = Request.Builder()
                 .url("$baseUrl/api/explain-question")
                 .post(payload.toString().toRequestBody(jsonType))
@@ -145,8 +145,7 @@ class MostTestApi {
 
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@withContext question.explanation
-                val body = res.body?.string().orEmpty()
-                JSONObject(body).optString("explanation").ifBlank { question.explanation }
+                JSONObject(res.body?.string().orEmpty()).optString("explanation").ifBlank { question.explanation }
             }
         } catch (_: Exception) {
             question.explanation
@@ -154,9 +153,7 @@ class MostTestApi {
     }
 
     suspend fun fetchLiveRooms(): List<LiveExamRoom> = withContext(Dispatchers.IO) {
-        if (!hasRemoteServer()) {
-            return@withContext LocalFallbackBank.defaultLiveRooms()
-        }
+        if (!hasRemoteServer()) return@withContext LocalFallbackBank.defaultLiveRooms()
         try {
             val req = Request.Builder()
                 .url("$baseUrl/api/live-exams")
@@ -179,7 +176,12 @@ class MostTestApi {
                             subject = obj.optString("subject", "Full Syllabus"),
                             questionCount = obj.optInt("questionCount", 25),
                             durationMinutes = obj.optInt("durationMinutes", 30),
-                            status = obj.optString("status", "LIVE")
+                            status = obj.optString("status", "LIVE"),
+                            startTimeLabel = obj.optString("startTimeLabel", "09:00 AM"),
+                            endTimeLabel = obj.optString("endTimeLabel", "11:00 PM"),
+                            marksPerQuestion = obj.optDouble("marksPerQuestion", 2.0),
+                            negativeMarking = obj.optDouble("negativeMarking", 0.5),
+                            activeLearners = obj.optInt("participantCount", 120 + i * 35)
                         )
                     )
                 }
@@ -194,7 +196,7 @@ class MostTestApi {
         withContext(Dispatchers.IO) {
             if (!hasRemoteServer()) {
                 return@withContext LocalFallbackBank.generatePaper(
-                    room.examName, room.category, room.questionCount, language
+                    room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking
                 )
             }
             try {
@@ -210,10 +212,10 @@ class MostTestApi {
                         ?: throw IllegalStateException("Missing paper")
                     val parsed = parsePaper(paperObj)
                     if (parsed.questions.isNotEmpty()) parsed
-                    else LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language)
+                    else LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject)
                 }
             } catch (_: Exception) {
-                LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language)
+                LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject)
             }
         }
 
@@ -227,9 +229,7 @@ class MostTestApi {
             for (j in 0 until optsArr.length()) {
                 opts.add(optsArr.optString(j, "Option ${j + 1}"))
             }
-            while (opts.size < 4) {
-                opts.add("Option ${('A' + opts.size)}")
-            }
+            while (opts.size < 4) opts.add("Option ${('A' + opts.size)}")
             questions.add(
                 ExamQuestion(
                     id = q.optString("id", "q-${i + 1}"),
@@ -244,6 +244,7 @@ class MostTestApi {
             )
         }
         return ExamPaper(
+            id = obj.optString("id", "api-${System.currentTimeMillis()}"),
             title = obj.optString("title", "Mock Test"),
             examCategory = obj.optString("examCategory", "General"),
             subject = obj.optString("subject", "Full Syllabus"),
@@ -252,6 +253,7 @@ class MostTestApi {
             marksPerQuestion = obj.optDouble("marksPerQuestion", 2.0),
             negativeMarking = obj.optDouble("negativeMarking", 0.5),
             summaryNote = obj.optString("summaryNote", ""),
+            source = "generated",
             questions = questions
         )
     }

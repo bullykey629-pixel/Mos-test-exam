@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "Subscription": {
+      "title": "Subscription",
+      "description": "User subscription status and UPI Autopay mandate state for unlocking Test Box exams.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the subscription owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address (PII, owner-only).",
+          "maxLength": 160
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["monthly_51", "yearly_599", "autopay_1_699"],
+          "description": "Selected subscription plan tier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "autopay_trial", "autopay_cancelled", "expired"],
+          "description": "Current entitlement state."
+        },
+        "amountPaidInr": {
+          "type": "number",
+          "description": "Total amount paid in INR for the current cycle."
+        },
+        "renewalAmountInr": {
+          "type": "number",
+          "description": "Upcoming Autopay or renewal charge in INR."
+        },
+        "autopayEnabled": {
+          "type": "boolean",
+          "description": "Whether UPI Autopay mandate is currently active."
+        },
+        "autopayStatus": {
+          "type": "string",
+          "enum": ["none", "pending_1m", "paid", "cancelled"],
+          "description": "Autopay mandate settlement state."
+        },
+        "upiId": {
+          "type": "string",
+          "description": "UPI handle registered for Autopay mandate (empty for non-UPI plans).",
+          "maxLength": 100
+        },
+        "mandateRef": {
+          "type": "string",
+          "description": "Unique reference ID for the payment or Autopay mandate.",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "startedAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds when the subscription started."
+        },
+        "autopayDueAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp (startedAtMs + 30 days) by which Rs 699 Autopay must settle, or 0."
+        },
+        "expiresAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp when test access expires."
+        },
+        "cancelledReason": {
+          "type": "string",
+          "description": "Reason when Autopay is cancelled or plan expired.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when subscription document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "planId",
+        "status",
+        "amountPaidInr",
+        "renewalAmountInr",
+        "autopayEnabled",
+        "autopayStatus",
+        "upiId",
+        "mandateRef",
+        "startedAtMs",
+        "autopayDueAtMs",
+        "expiresAtMs",
+        "cancelledReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Immutable ledger entry recording subscription payments, Rs 1 Autopay setup, Rs 699 settlement, or Autopay cancellation.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "description": "Unique payment ledger document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["monthly_51", "yearly_599", "autopay_1_699"],
+          "description": "Plan associated with this ledger record."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "monthly_payment",
+            "yearly_payment",
+            "autopay_setup_1",
+            "autopay_yearly_699",
+            "autopay_cancelled"
+          ],
+          "description": "Type of billing event."
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Amount charged in INR."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "failed", "cancelled"],
+          "description": "Outcome of the payment or mandate event."
+        },
+        "method": {
+          "type": "string",
+          "description": "Payment instrument label.",
+          "maxLength": 40
+        },
+        "reference": {
+          "type": "string",
+          "description": "Transaction or mandate reference ID.",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "note": {
+          "type": "string",
+          "description": "Human-readable billing summary note.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the ledger record."
+        }
+      },
+      "required": [
+        "paymentId",
+        "userId",
+        "planId",
+        "kind",
+        "amountInr",
+        "status",
+        "method",
+        "reference",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Per-user subscription entitlement and Autopay mandate document keyed by Firebase Auth UID."
+    },
+    "/subscriptions/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Append-only payment and Autopay event history for the owning user."
+    }
+  }
+}

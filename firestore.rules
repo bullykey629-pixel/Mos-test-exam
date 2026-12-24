@@ -1,0 +1,289 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPlanId(planId) {
+      return planId is string && planId in ['monthly_51', 'yearly_599', 'autopay_1_699'];
+    }
+
+    function isValidSubscriptionStatus(status) {
+      return status is string && status in ['active', 'autopay_trial', 'autopay_cancelled', 'expired'];
+    }
+
+    function isValidAutopayStatus(autopayStatus) {
+      return autopayStatus is string && autopayStatus in ['none', 'pending_1m', 'paid', 'cancelled'];
+    }
+
+    // Enforces exact plan pricing and Autopay state consistency
+    function isConsistentPlanState(data) {
+      return (
+          data.planId == 'monthly_51'
+          && data.amountPaidInr == 51
+          && data.autopayEnabled == false
+          && data.autopayStatus == 'none'
+          && data.status in ['active', 'expired']
+        )
+        || (
+          data.planId == 'yearly_599'
+          && data.amountPaidInr == 599
+          && data.autopayEnabled == false
+          && data.autopayStatus == 'none'
+          && data.status in ['active', 'expired']
+        )
+        || (
+          data.planId == 'autopay_1_699'
+          && (
+            (
+              data.status == 'autopay_trial'
+              && data.amountPaidInr == 1
+              && data.renewalAmountInr == 699
+              && data.autopayEnabled == true
+              && data.autopayStatus == 'pending_1m'
+              && data.upiId.size() >= 3
+              && data.autopayDueAtMs > data.startedAtMs
+            )
+            || (
+              data.status == 'active'
+              && data.amountPaidInr in [699, 700]
+              && data.autopayStatus == 'paid'
+            )
+            || (
+              data.status == 'autopay_cancelled'
+              && data.autopayEnabled == false
+              && data.autopayStatus == 'cancelled'
+            )
+            || (
+              data.status == 'expired'
+              && data.autopayEnabled == false
+            )
+          )
+        );
+    }
+
+    // Pillar 2: Validation Blueprint for Subscription
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'email',
+          'planId',
+          'status',
+          'amountPaidInr',
+          'renewalAmountInr',
+          'autopayEnabled',
+          'autopayStatus',
+          'upiId',
+          'mandateRef',
+          'startedAtMs',
+          'autopayDueAtMs',
+          'expiresAtMs',
+          'cancelledReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'email',
+          'planId',
+          'status',
+          'amountPaidInr',
+          'renewalAmountInr',
+          'autopayEnabled',
+          'autopayStatus',
+          'upiId',
+          'mandateRef',
+          'startedAtMs',
+          'autopayDueAtMs',
+          'expiresAtMs',
+          'cancelledReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.userId == userId
+        && data.email is string && data.email.size() <= 160
+        && isValidPlanId(data.planId)
+        && isValidSubscriptionStatus(data.status)
+        && data.amountPaidInr is number && data.amountPaidInr >= 0 && data.amountPaidInr <= 10000
+        && data.renewalAmountInr is number && data.renewalAmountInr >= 0 && data.renewalAmountInr <= 10000
+        && data.autopayEnabled is bool
+        && isValidAutopayStatus(data.autopayStatus)
+        && data.upiId is string && data.upiId.size() <= 100
+        && data.mandateRef is string && data.mandateRef.size() <= 80 && data.mandateRef.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.startedAtMs is number && data.startedAtMs >= 0
+        && data.autopayDueAtMs is number && data.autopayDueAtMs >= 0
+        && data.expiresAtMs is number && data.expiresAtMs >= 0
+        && data.cancelledReason is string && data.cancelledReason.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isConsistentPlanState(data);
+    }
+
+    // Pillar 2: Validation Blueprint for SubscriptionPayment
+    function isValidPayment(data, userId, paymentId) {
+      return data.keys().hasAll([
+          'paymentId',
+          'userId',
+          'planId',
+          'kind',
+          'amountInr',
+          'status',
+          'method',
+          'reference',
+          'note',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'paymentId',
+          'userId',
+          'planId',
+          'kind',
+          'amountInr',
+          'status',
+          'method',
+          'reference',
+          'note',
+          'createdAt'
+        ])
+        && isValidId(data.paymentId)
+        && data.paymentId == paymentId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.userId == userId
+        && isValidPlanId(data.planId)
+        && data.kind is string
+        && data.kind in ['monthly_payment', 'yearly_payment', 'autopay_setup_1', 'autopay_yearly_699', 'autopay_cancelled']
+        && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 10000
+        && data.status is string && data.status in ['success', 'failed', 'cancelled']
+        && data.method is string && data.method.size() >= 1 && data.method.size() <= 40
+        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 80 && data.reference.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    // Subscriptions collection: strictly owner-isolated (no blanket list)
+    match /subscriptions/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidSubscription(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidSubscription(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Activate / Renew / Switch Subscription Plan
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email',
+            'planId',
+            'status',
+            'amountPaidInr',
+            'renewalAmountInr',
+            'autopayEnabled',
+            'autopayStatus',
+            'upiId',
+            'mandateRef',
+            'startedAtMs',
+            'autopayDueAtMs',
+            'expiresAtMs',
+            'cancelledReason',
+            'updatedAt'
+          ])
+          ||
+          // Action 2: Settle Rs 699 Autopay Mandate within 1-month window
+          (
+            existing().status == 'autopay_trial'
+            && incoming().status == 'active'
+            && incoming().autopayStatus == 'paid'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'amountPaidInr',
+              'renewalAmountInr',
+              'autopayStatus',
+              'expiresAtMs',
+              'cancelledReason',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Cancel Autopay or Expire Plan (missed 1-month payment or manual cancel)
+          (
+            incoming().status in ['autopay_cancelled', 'expired']
+            && incoming().autopayEnabled == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'autopayEnabled',
+              'autopayStatus',
+              'expiresAtMs',
+              'cancelledReason',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      // Append-only billing & Autopay ledger subcollection
+      match /payments/{paymentId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && userId == request.auth.uid
+          && exists(/databases/$(database)/documents/subscriptions/$(userId))
+          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.userId == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && userId == request.auth.uid
+          && isValidPayment(incoming(), userId, paymentId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/subscriptions/$(userId))
+          && getAfter(/databases/$(database)/documents/subscriptions/$(userId)).data.userId == request.auth.uid;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

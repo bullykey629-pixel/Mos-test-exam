@@ -1,0 +1,51 @@
+{
+  "id": "/",
+  "name": "Most Test — All-Exam Live Tests & Answer Key Scanner",
+  "short_name": "Most Test",
+  "description": "All-exam online mock test platform with live exams for every category, instant question paper scanning, automatic answer key generation, and daily notifications.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "theme_color": "#0F172A",
+  "background_color": "#F4F6FA",
+  "categories": ["education", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Tests",
+      "short_name": "Live",
+      "url": "/?tab=live",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Paper Scanner",
+      "short_name": "Scanner",
+      "url": "/?tab=scan",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

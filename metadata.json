@@ -1,0 +1,6 @@
+{
+  "name": "Test Box",
+  "description": "All-exam online mock test platform with instant question paper scanning, automatic answer key generation, and CBT exam simulation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

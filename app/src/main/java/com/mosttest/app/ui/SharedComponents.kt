@@ -283,8 +283,8 @@ fun GoogleSignInScreen(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Right Google Sign-In Card brought first on mobile for crisp conversion
             Card(
@@ -295,8 +295,8 @@ fun GoogleSignInScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
@@ -307,14 +307,14 @@ fun GoogleSignInScreen(
                         )
                         Text(
                             text = "Sign in with Google",
-                            fontSize = 24.sp,
+                            fontSize = 23.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
                         Text(
                             text = "Sign in with your Google account to continue. Your first 2 exam tests are free after signing in.",
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
                             color = TextSecondary
                         )
                     }
@@ -353,7 +353,7 @@ fun GoogleSignInScreen(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, BorderStrong),
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                        contentPadding = PaddingValues(vertical = 14.dp, horizontal = 16.dp),
+                        contentPadding = PaddingValues(vertical = 13.dp, horizontal = 16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (processing) {
@@ -387,15 +387,18 @@ fun GoogleSignInScreen(
                         )
                     }
 
-                    TextButton(
+                    Button(
                         onClick = onContinueAsGuest,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Start 2 Free Tests without Google (Quick Preview)",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = BrandBlue
+                            text = "Continue without Google (2 Free Tests)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
                         )
                     }
 
@@ -410,7 +413,7 @@ fun GoogleSignInScreen(
                         )
                         Text(
                             text = "Monthly ₹51 · Yearly ₹599 · ₹1 UPI Autopay",
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             color = TextMuted
                         )
                     }
@@ -418,7 +421,7 @@ fun GoogleSignInScreen(
             }
 
             // Editorial Highlights mirroring GoogleSignInPage left panel
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SignInFeatureRow(
                     icon = Icons.Rounded.Shield,
                     iconTint = BrandEmerald,

@@ -18,8 +18,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.mosttest.app.BuildConfig
 import com.mosttest.app.data.ExamLanguage
@@ -91,13 +92,10 @@ fun MostTestApp() {
             authError = null
             try {
                 val credentialManager = CredentialManager.create(activity)
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setServerClientId(clientId)
-                    .setAutoSelectEnabled(false)
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId)
                     .build()
                 val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
+                    .addCredentialOption(signInOption)
                     .build()
                 val response = credentialManager.getCredential(request = request, context = activity)
                 val cred = response.credential
@@ -114,13 +112,19 @@ fun MostTestApp() {
                     storage.saveCandidateName(account.displayName)
                     signedInUser = account
                 } else {
-                    authError = "Unexpected credential returned by Google."
+                    authError = "Unexpected credential returned by Google. Please try again."
                 }
+            } catch (_: GetCredentialCancellationException) {
+                authError = null
             } catch (e: GetCredentialException) {
-                authError = e.errorMessage?.toString()
-                    ?: "Google Sign-In cancelled or debug SHA-1 not added in Firebase Console. You can tap 'Start 2 Free Tests without Google' below."
+                val raw = e.errorMessage?.toString().orEmpty()
+                authError = if (raw.contains("28444") || raw.contains("Developer console", ignoreCase = true) || raw.contains("10:")) {
+                    "Google Sign-In ke liye Firebase/Google Cloud mein package 'com.mosttest.app' aur is APK ka SHA-1 add karna hoga. Abhi test karne ke liye neeche 'Continue without Google (2 Free Tests)' dabaiye."
+                } else {
+                    raw.ifBlank { "Google Sign-In unavailable on this build. Tap 'Continue without Google (2 Free Tests)' below." }
+                }
             } catch (e: Exception) {
-                authError = e.localizedMessage ?: "Google Sign-In failed."
+                authError = e.localizedMessage ?: "Google Sign-In failed. Please try again."
             } finally {
                 authProcessing = false
             }

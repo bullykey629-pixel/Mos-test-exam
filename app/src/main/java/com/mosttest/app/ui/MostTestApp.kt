@@ -23,7 +23,11 @@ import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.mosttest.app.BuildConfig
+import com.mosttest.app.RazorpayCheckoutBridge
+import com.mosttest.app.data.ActiveSubscription
 import com.mosttest.app.data.ExamLanguage
+import com.razorpay.Checkout
+import org.json.JSONObject
 import com.mosttest.app.data.ExamPaper
 import com.mosttest.app.data.IndianExamsCatalog
 import com.mosttest.app.data.LocalFallbackBank
@@ -34,10 +38,35 @@ import com.mosttest.app.data.SignedInAccount
 import com.mosttest.app.data.SubscriptionPaymentEntry
 import com.mosttest.app.data.SubscriptionPlanOption
 import com.mosttest.app.data.TestResultSummary
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+
+private fun getInstalledApkSha1(context: Context): String {
+    return try {
+        val pm = context.packageManager
+        val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return "unknown"
+            val sigs = if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+            sigs.firstOrNull()?.toByteArray() ?: return "unknown"
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            info.signatures?.firstOrNull()?.toByteArray() ?: return "unknown"
+        }
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { "%02X".format(it) }
+    } catch (_: Exception) {
+        "unknown"
+    }
+}
 
 private sealed interface AppRoute {
     data object MainTabs : AppRoute
@@ -56,7 +85,7 @@ fun MostTestApp() {
         LocalStorage(context)
     }
 
-    var signedInUser by remember { mutableStateOf(storage.loadSavedUser()) }
+    var signedInUser by remember { mutableStateOf(storage.loadSavedUser()?.takeIf { !it.isGuest }) }
     var authProcessing by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
@@ -77,6 +106,8 @@ fun MostTestApp() {
     val hasActivePass = activeSubscription?.isActive() == true
 
     var showPassDialog by remember { mutableStateOf(false) }
+    var payProcessing by remember { mutableStateOf(false) }
+    var payError by remember { mutableStateOf<String?>(null) }
     var pendingPassLabel by remember { mutableStateOf<String?>(null) }
     var pendingPassAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -118,10 +149,14 @@ fun MostTestApp() {
                     cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
                 ) {
                     val gCred = GoogleIdTokenCredential.createFrom(cred.data)
+                    val fbAuth = api.exchangeGoogleTokenForFirebase(gCred.idToken)
                     val account = SignedInAccount(
                         displayName = gCred.displayName ?: "Student",
                         email = gCred.id,
-                        idToken = gCred.idToken
+                        idToken = gCred.idToken,
+                        firebaseIdToken = fbAuth?.first.orEmpty(),
+                        firebaseRefreshToken = fbAuth?.second.orEmpty(),
+                        firebaseUid = fbAuth?.third.orEmpty()
                     )
                     storage.saveUser(account)
                     storage.saveCandidateName(account.displayName)
@@ -132,14 +167,17 @@ fun MostTestApp() {
             } catch (_: GetCredentialCancellationException) {
                 authError = null
             } catch (e: GetCredentialException) {
-                val raw = e.errorMessage?.toString().orEmpty()
-                authError = if (raw.contains("28444") || raw.contains("Developer console", ignoreCase = true) || raw.contains("10:")) {
-                    "Google Sign-In ke liye Firebase/Google Cloud mein package 'com.mosttest.app' aur is APK ka SHA-1 add karna hoga. Abhi test karne ke liye neeche 'Continue without Google (2 Free Tests)' dabaiye."
+                val raw = e.errorMessage?.toString().orEmpty().ifBlank { e.type }
+                val apkSha1 = getInstalledApkSha1(activity)
+                val expectedSha1 = "3D:13:58:AB:4E:19:E8:E7:A7:46:E9:8F:AA:3A:98:DB:07:C3:58:49"
+                authError = if (apkSha1 != "unknown" && !apkSha1.equals(expectedSha1, ignoreCase = true)) {
+                    "APK ka SHA-1 alag hai (GitHub ne naya temp keystore use kiya). Firebase me ye SHA-1 add karein:\n$apkSha1\n\nError: $raw"
                 } else {
-                    raw.ifBlank { "Google Sign-In unavailable on this build. Tap 'Continue without Google (2 Free Tests)' below." }
+                    "Google Sign-In error: $raw\nAPK SHA-1: $apkSha1\nPackage: ${activity.packageName}"
                 }
             } catch (e: Exception) {
-                authError = e.localizedMessage ?: "Google Sign-In failed. Please try again."
+                val apkSha1 = getInstalledApkSha1(activity)
+                authError = "${e.localizedMessage ?: "Google Sign-In failed."}\nAPK SHA-1: $apkSha1"
             } finally {
                 authProcessing = false
             }
@@ -168,22 +206,12 @@ fun MostTestApp() {
         if (startNow) launchCbt(paper) else route = AppRoute.AnswerKey(paper)
     }
 
-    // Match Preview: show Google Sign-In Entry Page before entering the app
+    // Match Preview: show Google Sign-In Entry Page only (no guest bypass)
     if (signedInUser == null) {
         GoogleSignInScreen(
             processing = authProcessing,
             authError = authError,
-            onSignInWithGoogle = { signInWithGoogle() },
-            onContinueAsGuest = {
-                val guest = SignedInAccount(
-                    displayName = "Student",
-                    email = "student@mosttest.app",
-                    isGuest = true
-                )
-                storage.saveUser(guest)
-                signedInUser = guest
-                authError = null
-            }
+            onSignInWithGoogle = { signInWithGoogle() }
         )
         return
     }
@@ -195,48 +223,166 @@ fun MostTestApp() {
             activeSubscription = activeSubscription,
             payments = payments,
             pendingLabel = pendingPassLabel,
+            isProcessing = payProcessing,
+            paymentError = payError,
             onDismiss = {
-                showPassDialog = false
-                pendingPassLabel = null
-                pendingPassAction = null
+                if (!payProcessing) {
+                    showPassDialog = false
+                    payError = null
+                    pendingPassLabel = null
+                    pendingPassAction = null
+                }
             },
             onActivatePlan = { plan: SubscriptionPlanOption, method: String, upiId: String ->
-                val now = System.currentTimeMillis()
-                val isAutopay = plan.id == "autopay_1_699"
-                val sub = com.mosttest.app.data.ActiveSubscription(
-                    planId = plan.id,
-                    planTitle = plan.title,
-                    paymentMethod = method,
-                    upiId = upiId,
-                    activatedAtMillis = now,
-                    expiresAtMillis = now + plan.durationDays.toLong() * 86_400_000L,
-                    isAutopayTrial = isAutopay
-                )
-                storage.saveSubscription(sub)
-                activeSubscription = sub
-                val dateLabel = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(now))
-                val entry = SubscriptionPaymentEntry(
-                    id = "pay-$now",
-                    planTitle = plan.title,
-                    amountInr = plan.amountInr,
-                    method = method,
-                    dateLabel = dateLabel
-                )
-                payments = storage.recordPayment(entry)
-                val nextAction = pendingPassAction
-                showPassDialog = false
-                pendingPassLabel = null
-                pendingPassAction = null
-                nextAction?.invoke()
+                val activity = context as? Activity
+                val currentUser = signedInUser
+                if (activity == null || currentUser == null) {
+                    payError = "Please sign in with Google before paying."
+                    return@SubscriptionPassDialog
+                }
+                scope.launch {
+                    payProcessing = true
+                    payError = null
+                    try {
+                        // Ensure we hold a valid Firebase ID token for the live Razorpay backend
+                        var activeAccount = currentUser
+                        val initialFbToken = when {
+                            activeAccount.firebaseRefreshToken.isNotBlank() -> {
+                                val refreshed = api.refreshFirebaseToken(activeAccount.firebaseRefreshToken)
+                                if (refreshed != null) {
+                                    activeAccount = activeAccount.copy(
+                                        firebaseIdToken = refreshed.first,
+                                        firebaseRefreshToken = refreshed.second
+                                    )
+                                    storage.saveUser(activeAccount)
+                                    signedInUser = activeAccount
+                                    refreshed.first
+                                } else {
+                                    activeAccount.firebaseIdToken
+                                }
+                            }
+                            activeAccount.firebaseIdToken.isNotBlank() -> activeAccount.firebaseIdToken
+                            activeAccount.idToken.isNotBlank() -> {
+                                val exchanged = api.exchangeGoogleTokenForFirebase(activeAccount.idToken)
+                                if (exchanged != null) {
+                                    activeAccount = activeAccount.copy(
+                                        firebaseIdToken = exchanged.first,
+                                        firebaseRefreshToken = exchanged.second,
+                                        firebaseUid = exchanged.third
+                                    )
+                                    storage.saveUser(activeAccount)
+                                    signedInUser = activeAccount
+                                    exchanged.first
+                                } else ""
+                            }
+                            else -> ""
+                        }
+
+                        if (initialFbToken.isBlank()) {
+                            payError = "Session expired. Please tap Sign Out and sign in with Google again before paying."
+                            payProcessing = false
+                            return@launch
+                        }
+
+                        val orderResult = api.createRazorpayOrder(
+                            firebaseIdToken = initialFbToken,
+                            purpose = plan.id,
+                            upiId = upiId
+                        )
+                        val order = orderResult.getOrElse { err ->
+                            payError = err.message ?: "Could not start Razorpay checkout."
+                            payProcessing = false
+                            return@launch
+                        }
+
+                        val tokenForVerify = initialFbToken
+                        RazorpayCheckoutBridge.onSuccess = { orderId, paymentId, signature ->
+                            scope.launch {
+                                val finalOrderId = orderId.ifBlank { order.orderId }
+                                val verifyResult = api.verifyRazorpayPayment(
+                                    firebaseIdToken = tokenForVerify,
+                                    orderId = finalOrderId,
+                                    paymentId = paymentId,
+                                    signature = signature,
+                                    purpose = plan.id
+                                )
+                                val verified = verifyResult.getOrElse { err ->
+                                    payError = err.message ?: "Payment verification failed. Contact support with ID: $paymentId"
+                                    payProcessing = false
+                                    return@launch
+                                }
+                                val now = System.currentTimeMillis()
+                                val isAutopay = plan.id == "autopay_1_699"
+                                val sub = ActiveSubscription(
+                                    planId = plan.id,
+                                    planTitle = plan.title,
+                                    paymentMethod = verified.methodLabel.ifBlank { method },
+                                    upiId = verified.vpa.ifBlank { upiId },
+                                    activatedAtMillis = now,
+                                    expiresAtMillis = now + plan.durationDays.toLong() * 86_400_000L,
+                                    isAutopayTrial = isAutopay
+                                )
+                                storage.saveSubscription(sub)
+                                activeSubscription = sub
+                                val dateLabel = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(now))
+                                val entry = SubscriptionPaymentEntry(
+                                    id = verified.paymentId.ifBlank { "pay-$now" },
+                                    planTitle = plan.title,
+                                    amountInr = if (verified.amountInr > 0) verified.amountInr else plan.amountInr,
+                                    method = verified.methodLabel.ifBlank { method },
+                                    dateLabel = dateLabel
+                                )
+                                payments = storage.recordPayment(entry)
+                                val nextAction = pendingPassAction
+                                payProcessing = false
+                                payError = null
+                                showPassDialog = false
+                                pendingPassLabel = null
+                                pendingPassAction = null
+                                nextAction?.invoke()
+                            }
+                        }
+                        RazorpayCheckoutBridge.onError = { _, message ->
+                            payProcessing = false
+                            payError = message
+                        }
+
+                        val checkout = Checkout()
+                        checkout.setKeyID(order.keyId)
+                        val options = JSONObject()
+                            .put("name", "Most Test")
+                            .put("description", order.description)
+                            .put("order_id", order.orderId)
+                            .put("currency", order.currency)
+                            .put("amount", order.amount)
+                            .put(
+                                "prefill",
+                                JSONObject().apply {
+                                    put("email", activeAccount.email)
+                                    put("name", activeAccount.displayName)
+                                    if (upiId.isNotBlank()) put("vpa", upiId)
+                                }
+                            )
+                            .put("theme", JSONObject().put("color", "#2563EB"))
+                        checkout.open(activity, options)
+                    } catch (e: Exception) {
+                        RazorpayCheckoutBridge.clear()
+                        payProcessing = false
+                        payError = e.localizedMessage ?: "Unable to open Razorpay Checkout."
+                    }
+                }
             },
             onCancelPass = {
                 storage.saveSubscription(null)
                 activeSubscription = null
             },
             onSignOut = {
+                RazorpayCheckoutBridge.clear()
                 storage.saveUser(null)
                 signedInUser = null
                 showPassDialog = false
+                payProcessing = false
+                payError = null
                 pendingPassLabel = null
                 pendingPassAction = null
                 route = AppRoute.MainTabs

@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class MostTestApi {
@@ -250,6 +251,151 @@ class MostTestApi {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    suspend fun exchangeGoogleTokenForFirebase(googleIdToken: String): Triple<String, String, String>? =
+        withContext(Dispatchers.IO) {
+            val apiKey = BuildConfig.FIREBASE_WEB_API_KEY.trim()
+            if (apiKey.isBlank() || googleIdToken.isBlank()) return@withContext null
+            try {
+                val encodedToken = URLEncoder.encode(googleIdToken, "UTF-8")
+                val payload = JSONObject()
+                    .put("postBody", "id_token=$encodedToken&providerId=google.com")
+                    .put("requestUri", "http://localhost")
+                    .put("returnIdpCredential", true)
+                    .put("returnSecureToken", true)
+                val req = Request.Builder()
+                    .url("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${URLEncoder.encode(apiKey, "UTF-8")}")
+                    .post(payload.toString().toRequestBody(jsonType))
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@withContext null
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val idToken = obj.optString("idToken")
+                    val refreshToken = obj.optString("refreshToken")
+                    val localId = obj.optString("localId")
+                    if (idToken.isNotBlank() && localId.isNotBlank()) Triple(idToken, refreshToken, localId) else null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    suspend fun refreshFirebaseToken(refreshToken: String): Pair<String, String>? =
+        withContext(Dispatchers.IO) {
+            val apiKey = BuildConfig.FIREBASE_WEB_API_KEY.trim()
+            if (apiKey.isBlank() || refreshToken.isBlank()) return@withContext null
+            try {
+                val formType = "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
+                val formBody = "grant_type=refresh_token&refresh_token=${URLEncoder.encode(refreshToken, "UTF-8")}"
+                val req = Request.Builder()
+                    .url("https://securetoken.googleapis.com/v1/token?key=${URLEncoder.encode(apiKey, "UTF-8")}")
+                    .post(formBody.toRequestBody(formType))
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@withContext null
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val newIdToken = obj.optString("id_token")
+                    val newRefreshToken = obj.optString("refresh_token").ifBlank { refreshToken }
+                    if (newIdToken.isNotBlank()) Pair(newIdToken, newRefreshToken) else null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    suspend fun createRazorpayOrder(
+        firebaseIdToken: String,
+        purpose: String,
+        upiId: String
+    ): Result<RazorpayOrderInfo> = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) {
+            return@withContext Result.failure(IllegalStateException("Payment server URL is not configured."))
+        }
+        try {
+            val payload = JSONObject()
+                .put("purpose", purpose)
+                .put("upiId", upiId)
+            val req = Request.Builder()
+                .url("$baseUrl/api/payments/razorpay/create-order")
+                .post(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer $firebaseIdToken")
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val obj = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (!res.isSuccessful) {
+                    val errMsg = obj.optString("error").ifBlank { "Order creation failed (HTTP ${res.code})." }
+                    return@withContext Result.failure(IllegalStateException(errMsg))
+                }
+                val orderId = obj.optString("orderId")
+                val keyId = obj.optString("keyId")
+                if (orderId.isBlank() || keyId.isBlank()) {
+                    return@withContext Result.failure(IllegalStateException("Invalid Razorpay order response from server."))
+                }
+                Result.success(
+                    RazorpayOrderInfo(
+                        orderId = orderId,
+                        amount = obj.optInt("amount", 0),
+                        currency = obj.optString("currency", "INR"),
+                        keyId = keyId,
+                        planName = obj.optString("planName", "Most Test Pass"),
+                        description = obj.optString("description", "Unlimited CBT exam mock tests")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.localizedMessage ?: "Network error while creating Razorpay order."))
+        }
+    }
+
+    suspend fun verifyRazorpayPayment(
+        firebaseIdToken: String,
+        orderId: String,
+        paymentId: String,
+        signature: String,
+        purpose: String
+    ): Result<RazorpayVerifiedPayment> = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) {
+            return@withContext Result.failure(IllegalStateException("Payment server URL is not configured."))
+        }
+        try {
+            val payload = JSONObject()
+                .put("razorpay_order_id", orderId)
+                .put("razorpay_payment_id", paymentId)
+                .put("razorpay_signature", signature)
+                .put("purpose", purpose)
+            val req = Request.Builder()
+                .url("$baseUrl/api/payments/razorpay/verify")
+                .post(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer $firebaseIdToken")
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val obj = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (!res.isSuccessful || !obj.optBoolean("verified", false)) {
+                    val errMsg = obj.optString("error").ifBlank { "Payment verification failed (HTTP ${res.code})." }
+                    return@withContext Result.failure(IllegalStateException(errMsg))
+                }
+                Result.success(
+                    RazorpayVerifiedPayment(
+                        paymentId = obj.optString("paymentId", paymentId),
+                        orderId = obj.optString("orderId", orderId),
+                        planId = obj.optString("planId", purpose),
+                        purpose = obj.optString("purpose", purpose),
+                        amountInr = obj.optInt("amountInr", 0),
+                        methodLabel = obj.optString("methodLabel", "Razorpay"),
+                        vpa = obj.optString("vpa", "")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.localizedMessage ?: "Network error while verifying Razorpay payment."))
         }
     }
 

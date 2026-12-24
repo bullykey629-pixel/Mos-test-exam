@@ -6,13 +6,19 @@ plugins {
 val apiBaseUrl: String = (
     project.findProperty("API_BASE_URL") as String?
         ?: System.getenv("VITE_API_BASE_URL")
-        ?: ""
+        ?: "https://exammaster-ai-5512.ai.studio"
 ).trim().trimEnd('/')
 
 val googleWebClientId: String = (
     project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?
         ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
         ?: "505688508020-e7ogan9rce4i5617j145t991a7641oko.apps.googleusercontent.com"
+).trim()
+
+val firebaseWebApiKey: String = (
+    project.findProperty("FIREBASE_WEB_API_KEY") as String?
+        ?: System.getenv("FIREBASE_WEB_API_KEY")
+        ?: "AIzaSyBqJClD_Q3Al3YuxqC2yHLYsaE6kCgjHpo"
 ).trim()
 
 val appVersionCode: Int = (
@@ -51,6 +57,7 @@ android {
 
         buildConfigField("String", "API_BASE_URL", "\"${apiBaseUrl.replace("\"", "\\\"")}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"${firebaseWebApiKey.replace("\"", "\\\"")}\"")
     }
 
     val localDebugKeystore = rootProject.file("debug.keystore")
@@ -128,6 +135,9 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+
+    // Live Razorpay Android Checkout SDK
+    implementation("com.razorpay:checkout:1.6.41")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

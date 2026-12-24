@@ -25,17 +25,39 @@ class LocalStorage(context: Context) {
         val email = prefs.getString(KEY_USER_EMAIL, null) ?: return null
         val name = prefs.getString(KEY_USER_NAME, "Student") ?: "Student"
         val isGuest = prefs.getBoolean(KEY_USER_GUEST, false)
-        return SignedInAccount(displayName = name, email = email, isGuest = isGuest)
+        val idToken = prefs.getString(KEY_USER_GOOGLE_TOKEN, "").orEmpty()
+        val firebaseIdToken = prefs.getString(KEY_USER_FB_TOKEN, "").orEmpty()
+        val firebaseRefreshToken = prefs.getString(KEY_USER_FB_REFRESH, "").orEmpty()
+        val firebaseUid = prefs.getString(KEY_USER_FB_UID, "").orEmpty()
+        return SignedInAccount(
+            displayName = name,
+            email = email,
+            idToken = idToken,
+            firebaseIdToken = firebaseIdToken,
+            firebaseRefreshToken = firebaseRefreshToken,
+            firebaseUid = firebaseUid,
+            isGuest = isGuest
+        )
     }
 
     fun saveUser(account: SignedInAccount?) {
         val editor = prefs.edit()
         if (account == null) {
-            editor.remove(KEY_USER_EMAIL).remove(KEY_USER_NAME).remove(KEY_USER_GUEST)
+            editor.remove(KEY_USER_EMAIL)
+                .remove(KEY_USER_NAME)
+                .remove(KEY_USER_GUEST)
+                .remove(KEY_USER_GOOGLE_TOKEN)
+                .remove(KEY_USER_FB_TOKEN)
+                .remove(KEY_USER_FB_REFRESH)
+                .remove(KEY_USER_FB_UID)
         } else {
             editor.putString(KEY_USER_EMAIL, account.email)
                 .putString(KEY_USER_NAME, account.displayName)
                 .putBoolean(KEY_USER_GUEST, account.isGuest)
+                .putString(KEY_USER_GOOGLE_TOKEN, account.idToken)
+                .putString(KEY_USER_FB_TOKEN, account.firebaseIdToken)
+                .putString(KEY_USER_FB_REFRESH, account.firebaseRefreshToken)
+                .putString(KEY_USER_FB_UID, account.firebaseUid)
         }
         editor.apply()
     }
@@ -324,6 +346,10 @@ class LocalStorage(context: Context) {
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_GUEST = "user_guest"
+        private const val KEY_USER_GOOGLE_TOKEN = "user_google_id_token"
+        private const val KEY_USER_FB_TOKEN = "user_firebase_id_token"
+        private const val KEY_USER_FB_REFRESH = "user_firebase_refresh_token"
+        private const val KEY_USER_FB_UID = "user_firebase_uid"
         private const val KEY_ATTEMPTS = "attempts_json"
         private const val KEY_SAVED_PAPERS = "saved_papers_json"
         private const val KEY_SUBSCRIPTION = "subscription_json"

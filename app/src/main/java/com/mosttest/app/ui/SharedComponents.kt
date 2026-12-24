@@ -252,8 +252,7 @@ fun MostTestBottomBar(
 fun GoogleSignInScreen(
     processing: Boolean,
     authError: String?,
-    onSignInWithGoogle: () -> Unit,
-    onContinueAsGuest: () -> Unit
+    onSignInWithGoogle: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -402,21 +401,6 @@ fun GoogleSignInScreen(
                         )
                     }
 
-                    Button(
-                        onClick = onContinueAsGuest,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Continue without Google (2 Free Tests)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
-
                     HorizontalDivider(color = Color(0xFFF1F5F9))
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -427,7 +411,7 @@ fun GoogleSignInScreen(
                             color = TextSecondary
                         )
                         Text(
-                            text = "Monthly ₹51 · Yearly ₹599 · ₹1 UPI Autopay",
+                            text = "Monthly ₹51 · Yearly ₹599 · ₹1 UPI Autopay (Subscription में सिर्फ प्लान व पेमेंट चुनना होगा)",
                             fontSize = 11.sp,
                             color = TextMuted
                         )
@@ -549,6 +533,8 @@ fun SubscriptionPassDialog(
     activeSubscription: ActiveSubscription?,
     payments: List<SubscriptionPaymentEntry>,
     pendingLabel: String?,
+    isProcessing: Boolean = false,
+    paymentError: String? = null,
     onDismiss: () -> Unit,
     onActivatePlan: (plan: SubscriptionPlanOption, method: String, upiId: String) -> Unit,
     onCancelPass: () -> Unit,
@@ -898,7 +884,8 @@ fun SubscriptionPassDialog(
                         }
                     }
 
-                    if (!validationError.isNullOrBlank()) {
+                    val displayError = paymentError ?: validationError
+                    if (!displayError.isNullOrBlank()) {
                         Surface(
                             color = BrandRedSoft,
                             shape = RoundedCornerShape(10.dp),
@@ -906,7 +893,7 @@ fun SubscriptionPassDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = validationError!!,
+                                text = displayError,
                                 fontSize = 12.sp,
                                 color = BrandRed,
                                 modifier = Modifier.padding(10.dp)
@@ -915,6 +902,7 @@ fun SubscriptionPassDialog(
                     }
 
                     Button(
+                        enabled = !isProcessing,
                         onClick = {
                             val cleanUpi = upiIdInput.trim()
                             when {
@@ -938,8 +926,20 @@ fun SubscriptionPassDialog(
                         contentPadding = PaddingValues(vertical = 13.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        if (isProcessing) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(
-                            text = "Activate ${selectedPlan.title} (₹${selectedPlan.amountInr})",
+                            text = if (isProcessing) {
+                                "Opening Razorpay..."
+                            } else {
+                                "Pay ₹${selectedPlan.amountInr} with Razorpay"
+                            },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -947,7 +947,7 @@ fun SubscriptionPassDialog(
                     }
 
                     Text(
-                        text = "Debug preview note: This APK activates the pass locally on your device for testing. Production Play Store builds verify live payments via Google Play Billing / Razorpay.",
+                        text = "Secured by Razorpay · Instant unlock synced to your account",
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
                         color = TextMuted,

@@ -136,6 +136,9 @@ data class SignedInAccount(
     val displayName: String,
     val email: String,
     val idToken: String = "",
+    val firebaseIdToken: String = "",
+    val firebaseRefreshToken: String = "",
+    val firebaseUid: String = "",
     val isGuest: Boolean = false
 )
 
@@ -183,5 +186,24 @@ data class SubscriptionPaymentEntry(
     val amountInr: Int,
     val method: String,
     val dateLabel: String
+)
+
+data class RazorpayOrderInfo(
+    val orderId: String,
+    val amount: Int,
+    val currency: String,
+    val keyId: String,
+    val planName: String,
+    val description: String
+)
+
+data class RazorpayVerifiedPayment(
+    val paymentId: String,
+    val orderId: String,
+    val planId: String,
+    val purpose: String,
+    val amountInr: Int,
+    val methodLabel: String,
+    val vpa: String
 )
 

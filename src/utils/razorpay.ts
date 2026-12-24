@@ -135,7 +135,7 @@ export async function runRazorpayCheckout(params: {
       key: order.keyId,
       amount: order.amount,
       currency: order.currency,
-      name: "Most Test",
+      name: "Mock Test",
       description: order.description,
       order_id: order.orderId,
       prefill: {

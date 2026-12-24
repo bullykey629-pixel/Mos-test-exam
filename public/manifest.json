@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Most Test — All-Exam Live Tests & Answer Key Scanner",
-  "short_name": "Most Test",
+  "name": "Mock Test — All-Exam Live Tests & Answer Key Scanner",
+  "short_name": "Mock Test",
   "description": "All-exam online mock test platform with live exams for every category, instant question paper scanning, automatic answer key generation, and daily notifications.",
   "start_url": "/",
   "scope": "/",

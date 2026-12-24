@@ -376,7 +376,7 @@ export function LiveExamArena({
         endTime: newEndTime,
         daysOfWeek: newDays,
         strictTimetable: newStrictTimetable,
-        createdBy: candidateName.trim() || "Most Test Host",
+        createdBy: candidateName.trim() || "Mock Test Host",
       });
       setNewExamName("");
       setShowBroadcastForm(false);

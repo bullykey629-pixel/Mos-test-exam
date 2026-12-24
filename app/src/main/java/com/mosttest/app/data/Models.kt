@@ -149,7 +149,7 @@ enum class ExamLanguage(val apiValue: String, val label: String) {
 }
 
 enum class MainNavTab(val shortLabel: String, val topBarTitle: String) {
-    HOME("Home", "Most Test"),
+    HOME("Home", "Mock Test"),
     LIVE("Live", "Live Rank Tests"),
     SCHEDULE("Schedule", "Daily Timetable"),
     SCANNER("Scan", "Paper Scanner"),

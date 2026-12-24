@@ -234,7 +234,7 @@ export function PaperScanner({ onPaperScanned }: PaperScannerProps) {
           </h1>
           <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
             Upload photos of any printed or handwritten question paper, a PDF exam booklet, or paste
-            questions directly. Most Test extracts every question, generates a verified answer key
+            questions directly. Mock Test extracts every question, generates a verified answer key
             with solutions, and converts it into a timed CBT exam.
           </p>
           <p className="text-xs text-emerald-700 font-medium flex items-center gap-1.5 mt-1">

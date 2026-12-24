@@ -11,7 +11,7 @@ interface PWAInstallButtonProps {
 export function PWAInstallButton({
   onInstalled,
   variant = "primary",
-  label = "Install Most Test App",
+  label = "Install Mock Test App",
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall(onInstalled);
   const [showGuide, setShowGuide] = useState(false);
@@ -59,7 +59,7 @@ export function PWAInstallButton({
                   id="pwa-install-guide-title"
                   className="font-display text-lg font-bold text-slate-950"
                 >
-                  Download & Install Most Test App
+                  Download & Install Mock Test App
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Install to your home screen for 1-tap access and Live Test notifications.
@@ -88,7 +88,7 @@ export function PWAInstallButton({
                   Scroll down and tap <strong className="text-slate-950">Add to Home Screen</strong>.
                 </li>
                 <li>
-                  Open <strong className="text-slate-950">Most Test</strong> from your Home Screen
+                  Open <strong className="text-slate-950">Mock Test</strong> from your Home Screen
                   and turn on Live Test Notifications.
                 </li>
               </ol>

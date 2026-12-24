@@ -1319,7 +1319,7 @@ export function HomeCatalog({
                   All-India Live Exam Rooms & Mobile App Install
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 max-w-2xl">
-                  पूरे भारत के छात्रों के साथ लाइव टेस्ट दें और Most Test ऐप अपने फ़ोन में इंस्टॉल करें।
+                  पूरे भारत के छात्रों के साथ लाइव टेस्ट दें और Mock Test ऐप अपने फ़ोन में इंस्टॉल करें।
                 </p>
               </div>
 
@@ -1462,7 +1462,7 @@ export function HomeCatalog({
             </span>
             <div className="min-w-0">
               <p className="font-display text-sm sm:text-base font-bold text-slate-950 truncate">
-                Most Test All-Exam Pass — ₹51/mo · ₹599/yr · ₹1 Autopay
+                Mock Test All-Exam Pass — ₹51/mo · ₹599/yr · ₹1 Autopay
               </p>
               <p className="text-xs text-slate-500 truncate mt-0.5">
                 सभी 28 राज्यों की सरकारी नौकरी व राष्ट्रीय परीक्षाएं अनलॉक करें (1 माह ₹699 ऑटोपे नियम सहित)

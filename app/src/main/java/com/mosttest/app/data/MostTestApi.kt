@@ -343,7 +343,7 @@ class MostTestApi {
                         amount = obj.optInt("amount", 0),
                         currency = obj.optString("currency", "INR"),
                         keyId = keyId,
-                        planName = obj.optString("planName", "Most Test Pass"),
+                        planName = obj.optString("planName", "Mock Test Pass"),
                         description = obj.optString("description", "Unlimited CBT exam mock tests")
                     )
                 )

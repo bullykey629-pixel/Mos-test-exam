@@ -276,7 +276,7 @@ fun GoogleSignInScreen(
                         BrandLogoMark(36)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "Most Test",
+                            text = "Mock Test",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
@@ -446,7 +446,7 @@ fun GoogleSignInScreen(
             Column {
                 HorizontalDivider(color = BorderSoft)
                 Text(
-                    text = "Most Test · Online CBT Mock Tests & Answer Key Studio",
+                    text = "Mock Test · Online CBT Mock Tests & Answer Key Studio",
                     fontSize = 11.sp,
                     color = TextMuted,
                     textAlign = TextAlign.Center,
@@ -587,7 +587,7 @@ fun SubscriptionPassDialog(
                         )
                         Column {
                             Text(
-                                text = if (hasActivePass) "Most Test Pass Active" else "All-Exam Pass & Account",
+                                text = if (hasActivePass) "Mock Test Pass Active" else "All-Exam Pass & Account",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary

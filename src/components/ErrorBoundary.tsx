@@ -72,7 +72,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   Something went wrong
                 </h1>
                 <p className="text-sm text-slate-600">
-                  Most Test ran into a display error. Your saved papers and history are completely
+                  Mock Test ran into a display error. Your saved papers and history are completely
                   safe.
                 </p>
                 {this.state.message && (
@@ -96,7 +96,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 className="pressable inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reload Most Test
+                Reload Mock Test
               </button>
             </div>
           </div>

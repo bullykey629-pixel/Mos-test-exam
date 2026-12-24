@@ -54,7 +54,7 @@ export function GoogleSignInPage({
               <CheckCircle2 className="w-5 h-5 text-[#60A5FA]" strokeWidth={2.4} />
             </span>
             <span className="font-display text-xl font-bold tracking-tight text-slate-950 whitespace-nowrap">
-              Most Test
+              Mock Test
             </span>
           </div>
 
@@ -171,7 +171,7 @@ export function GoogleSignInPage({
       </main>
 
       <footer className="py-4 px-4 text-center text-xs text-slate-500 border-t border-slate-200/70 bg-white/70">
-        Most Test · Online CBT Mock Tests &amp; Answer Key Studio
+        Mock Test · Online CBT Mock Tests &amp; Answer Key Studio
       </footer>
     </div>
   );

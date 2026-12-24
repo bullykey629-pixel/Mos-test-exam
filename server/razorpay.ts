@@ -24,7 +24,7 @@ const PLAN_SPECS: Record<RazorpayCheckoutPurpose, PlanOrderSpec> = {
     planId: "monthly_51",
     amountPaise: 5100,
     amountInr: 51,
-    label: "Most Test Monthly Pass",
+    label: "Mock Test Monthly Pass",
     description: "30-day unlimited access to all State & Central Govt exam tests",
   },
   yearly_599: {
@@ -32,7 +32,7 @@ const PLAN_SPECS: Record<RazorpayCheckoutPurpose, PlanOrderSpec> = {
     planId: "yearly_599",
     amountPaise: 59900,
     amountInr: 599,
-    label: "Most Test Yearly Pass",
+    label: "Mock Test Yearly Pass",
     description: "365-day unlimited access to all State & Central Govt exam tests",
   },
   autopay_1_699: {
@@ -40,7 +40,7 @@ const PLAN_SPECS: Record<RazorpayCheckoutPurpose, PlanOrderSpec> = {
     planId: "autopay_1_699",
     amountPaise: 100,
     amountInr: 1,
-    label: "Most Test ₹1 Autopay Mandate",
+    label: "Mock Test ₹1 Autopay Mandate",
     description: "Start today for ₹1 (₹699/year settlement due within 1 month)",
   },
   autopay_settle_699: {
@@ -48,7 +48,7 @@ const PLAN_SPECS: Record<RazorpayCheckoutPurpose, PlanOrderSpec> = {
     planId: "autopay_1_699",
     amountPaise: 69900,
     amountInr: 699,
-    label: "Most Test Yearly Autopay Settlement",
+    label: "Mock Test Yearly Autopay Settlement",
     description: "Complete ₹699 yearly payment for 365-day unlimited test access",
   },
 };

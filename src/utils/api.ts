@@ -213,7 +213,7 @@ export function startServerProgressPoller(
   let smoothPercent = 4;
   let latestServer: ServerProgressSnapshot = {
     percent: 4,
-    stage: "सर्वर से जुड़ रहे हैं (Connecting to Most Test server)...",
+    stage: "सर्वर से जुड़ रहे हैं (Connecting to Mock Test server)...",
     completedQuestions: 0,
     totalQuestions: 0,
     done: false,
@@ -467,7 +467,7 @@ export async function runServerJob<T extends { error?: string }>(
   let smoothPercent = 5;
   let latestServer: ServerProgressSnapshot = {
     percent: 5,
-    stage: "सर्वर से जुड़ रहे हैं (Connecting to Most Test server)...",
+    stage: "सर्वर से जुड़ रहे हैं (Connecting to Mock Test server)...",
     completedQuestions: 0,
     totalQuestions: Number(payload.questionCount) || 0,
     done: false,

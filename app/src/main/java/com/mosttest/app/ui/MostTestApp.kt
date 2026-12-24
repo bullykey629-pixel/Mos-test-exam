@@ -376,7 +376,7 @@ fun MostTestApp() {
                         val checkout = Checkout()
                         checkout.setKeyID(order.keyId)
                         val options = JSONObject()
-                            .put("name", "Most Test")
+                            .put("name", "Mock Test")
                             .put("description", order.description)
                             .put("order_id", order.orderId)
                             .put("currency", order.currency)

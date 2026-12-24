@@ -817,7 +817,7 @@ export default function App() {
     pushNotification(
       {
         slotId: featured ? `live-room:${featured.id}` : "installed-welcome",
-        title: "Most Test Installed — Live Exams Ready!",
+        title: "Mock Test Installed — Live Exams Ready!",
         message: featured
           ? `${liveRooms.length} All-Exam Live Tests abhi chal rahe hain (${featured.examName} sahit). Live test dene ke liye abhi join karein!`
           : "Live Exam Notifications ON hain — har naye live exam ka alert turant milega.",
@@ -841,7 +841,7 @@ export default function App() {
     if (!nextSlot) {
       pushNotification({
         slotId: "preview",
-        title: "Most Test Notifications Active",
+        title: "Mock Test Notifications Active",
         message: "You will be notified before every scheduled daily subject test.",
         timeWindow: "Daily Alerts ON",
         subject: "All Subjects",
@@ -948,7 +948,7 @@ export default function App() {
         </span>
         <div className="flex items-center gap-2 text-sm font-medium text-slate-600">
           <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
-          <span>Most Test लोड हो रहा है...</span>
+          <span>Mock Test लोड हो रहा है...</span>
         </div>
       </div>
     );

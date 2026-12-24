@@ -903,7 +903,7 @@ export class LiveExamHub {
       endTime,
       daysOfWeek,
       strictTimetable,
-      createdBy: input.createdBy || "Most Test Host",
+      createdBy: input.createdBy || "Mock Test Host",
       paper: input.paper ?? null,
     });
 

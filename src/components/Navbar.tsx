@@ -82,7 +82,7 @@ const SIDEBAR_ITEMS: Array<{
 ];
 
 const VIEW_TITLES: Record<AppView, string> = {
-  home: "Most Test",
+  home: "Mock Test",
   "live-tests": "Live Rank Tests",
   schedule: "Daily Timetable",
   scanner: "Paper Scanner",
@@ -115,7 +115,7 @@ export function Navbar({
   onOpenSubscription,
 }: NavbarProps) {
   const mobileItems = SIDEBAR_ITEMS.filter((item) => item.inMobileBar);
-  const currentTitle = VIEW_TITLES[currentView] || "Most Test";
+  const currentTitle = VIEW_TITLES[currentView] || "Mock Test";
 
   return (
     <>
@@ -133,7 +133,7 @@ export function Navbar({
           >
             <BrandLogoMark />
             <span className="font-display text-xl font-bold tracking-tight text-slate-950 whitespace-nowrap">
-              Most Test
+              Mock Test
             </span>
           </button>
         </div>

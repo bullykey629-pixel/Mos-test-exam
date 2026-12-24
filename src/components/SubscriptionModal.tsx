@@ -139,7 +139,7 @@ export function SubscriptionModal({
         <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4 bg-[#F8FAFC]">
           <div className="space-y-1">
             <p className="text-xs font-medium text-[#1D4ED8]">
-              Most Test Subscription Pass · All-Exam Unlimited Access
+              Mock Test Subscription Pass · All-Exam Unlimited Access
             </p>
             <h2
               id="subscription-modal-title"
@@ -147,7 +147,7 @@ export function SubscriptionModal({
             >
               {access.hasAccess && !showPlanPicker
                 ? "Your Active Subscription & Autopay Status"
-                : "Unlock Every Test with Most Test Pass"}
+                : "Unlock Every Test with Mock Test Pass"}
             </h2>
             {pendingTestLabel && !access.hasAccess && (
               <p className="text-sm text-slate-600 flex items-center gap-1.5 pt-0.5">

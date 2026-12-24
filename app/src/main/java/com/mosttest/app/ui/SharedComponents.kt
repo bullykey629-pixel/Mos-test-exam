@@ -25,28 +25,38 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +67,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.mosttest.app.data.ActiveSubscription
 import com.mosttest.app.data.MainNavTab
 import com.mosttest.app.data.SignedInAccount
+import com.mosttest.app.data.SubscriptionPaymentEntry
+import com.mosttest.app.data.SubscriptionPlanOption
 
 @Composable
 fun BrandLogoMark(sizeDp: Int = 36) {
@@ -496,106 +511,540 @@ private fun SignInFeatureRow(
     }
 }
 
+private val SUBSCRIPTION_PLANS = listOf(
+    SubscriptionPlanOption(
+        id = "monthly_51",
+        title = "Monthly Pass",
+        priceLabel = "₹51 / month",
+        amountInr = 51,
+        durationDays = 30,
+        subtitle = "All 28 States + Central Govt Exams · Full CBT & Voice Mode"
+    ),
+    SubscriptionPlanOption(
+        id = "yearly_599",
+        title = "Yearly Pass",
+        priceLabel = "₹599 / year",
+        amountInr = 599,
+        durationDays = 365,
+        subtitle = "Best Value · Unlimited mock tests, Answer Keys & Scanner",
+        badge = "BEST VALUE"
+    ),
+    SubscriptionPlanOption(
+        id = "autopay_1_699",
+        title = "UPI Autopay Trial",
+        priceLabel = "₹1 today · ₹699/yr",
+        amountInr = 1,
+        durationDays = 30,
+        subtitle = "30-day instant trial via UPI mandate · Cancel anytime",
+        badge = "₹1 TRIAL"
+    )
+)
+
+private val UPI_ID_REGEX = Regex("^[\\w.\\-]{2,}@[a-zA-Z]{2,}$")
+
 @Composable
 fun SubscriptionPassDialog(
     user: SignedInAccount?,
     freeTestsRemaining: Int,
-    hasActivePass: Boolean,
+    activeSubscription: ActiveSubscription?,
+    payments: List<SubscriptionPaymentEntry>,
     pendingLabel: String?,
     onDismiss: () -> Unit,
+    onActivatePlan: (plan: SubscriptionPlanOption, method: String, upiId: String) -> Unit,
+    onCancelPass: () -> Unit,
     onSignOut: () -> Unit
 ) {
-    AlertDialog(
+    val hasActivePass = activeSubscription?.isActive() == true
+    var showPlanPicker by remember(hasActivePass) { mutableStateOf(!hasActivePass) }
+    var selectedPlanId by remember { mutableStateOf("monthly_51") }
+    var selectedMethod by remember { mutableStateOf("UPI") }
+    var upiIdInput by remember { mutableStateOf(activeSubscription?.upiId.orEmpty()) }
+    var autopayConsent by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val selectedPlan = SUBSCRIPTION_PLANS.firstOrNull { it.id == selectedPlanId } ?: SUBSCRIPTION_PLANS.first()
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = BrandBlue
-                )
-                Text(
-                    text = if (hasActivePass) "Most Test Pass Active" else "All-Exam Pass & Account",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (hasActivePass) Icons.Rounded.VerifiedUser else Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            tint = if (hasActivePass) BrandEmerald else BrandBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = if (hasActivePass) "Most Test Pass Active" else "All-Exam Pass & Account",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "2 Free Tests · फिर Monthly ₹51 / Yearly ₹599 / ₹1 Autopay",
+                                fontSize = 11.sp,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextMuted)
+                    }
+                }
+
+                // Account summary
                 if (user != null) {
                     Surface(
                         color = SurfaceBg,
                         shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BorderSoft),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(user.displayName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
-                            Text(user.email, fontSize = 12.sp, color = TextMuted)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(user.displayName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                                Text(user.email, fontSize = 11.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = onSignOut) {
+                                Text("Sign Out", color = BrandRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
-                if (!pendingLabel.isNullOrBlank()) {
+
+                // Pending test gate warning
+                if (!pendingLabel.isNullOrBlank() && !hasActivePass) {
+                    Surface(
+                        color = BrandAmberSoft,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BrandAmberBright.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "आपके 2 फ्री एग्जाम टेस्ट पूरे हो चुके हैं — \"$pendingLabel\" शुरू करने के लिए नीचे से एक प्लान चुनें।",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = BrandAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else if (!hasActivePass) {
+                    Surface(
+                        color = if (freeTestsRemaining > 0) BrandEmeraldSoft else BrandRedSoft,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (freeTestsRemaining > 0) BrandEmeraldBorder else BrandRedBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (freeTestsRemaining > 0) {
+                                "Free tests remaining: $freeTestsRemaining / 2"
+                            } else {
+                                "Free quota complete (0 / 2 remaining). Activate a pass to continue."
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (freeTestsRemaining > 0) BrandEmerald else BrandRed,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+
+                // Active pass summary card
+                if (activeSubscription != null && activeSubscription.isActive()) {
+                    val days = activeSubscription.daysLeft()
+                    Surface(
+                        color = BrandEmeraldSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, BrandEmeraldBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = activeSubscription.planTitle,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = BrandEmerald
+                                    )
+                                    Text(
+                                        text = if (activeSubscription.isAutopayTrial) {
+                                            "Autopay active · $days days left in ₹1 trial"
+                                        } else {
+                                            "Active · $days days remaining"
+                                        },
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Surface(
+                                    color = BrandEmerald,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (activeSubscription.isAutopayTrial) "AUTOPAY" else "ACTIVE",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = buildString {
+                                    append("Method: ${activeSubscription.paymentMethod}")
+                                    if (activeSubscription.upiId.isNotBlank()) {
+                                        append(" (${activeSubscription.upiId})")
+                                    }
+                                },
+                                fontSize = 11.sp,
+                                color = TextMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { showPlanPicker = !showPlanPicker },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, BrandEmeraldBorder),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (showPlanPicker) "Hide Plans" else "Change Plan",
+                                        fontSize = 12.sp,
+                                        color = BrandEmerald,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onCancelPass()
+                                        showPlanPicker = true
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, BrandRedBorder),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "Cancel Pass",
+                                        fontSize = 12.sp,
+                                        color = BrandRed,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Plan Picker & Payment Section
+                if (showPlanPicker) {
                     Text(
-                        text = "Free quota completed for \"$pendingLabel\". Upgrade anytime for unlimited CBT mock tests.",
-                        fontSize = 12.sp,
-                        color = BrandAmber
-                    )
-                } else {
-                    Text(
-                        text = "Free tests remaining: $freeTestsRemaining / 2",
+                        text = "Choose Subscription Plan",
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (freeTestsRemaining > 0) BrandEmerald else BrandRed
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SUBSCRIPTION_PLANS.forEach { plan ->
+                            val selected = plan.id == selectedPlanId
+                            PlanOptionCard(
+                                plan = plan,
+                                selected = selected,
+                                onClick = {
+                                    selectedPlanId = plan.id
+                                    validationError = null
+                                    if (plan.id == "autopay_1_699") {
+                                        selectedMethod = "UPI Autopay"
+                                    } else if (selectedMethod == "UPI Autopay") {
+                                        selectedMethod = "UPI"
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // Payment method selector
+                    Text(
+                        text = "Payment Method",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    val methods = if (selectedPlan.id == "autopay_1_699") {
+                        listOf("UPI Autopay")
+                    } else {
+                        listOf("UPI", "Card", "UPI Autopay")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        methods.forEach { method ->
+                            val active = selectedMethod == method
+                            Surface(
+                                color = if (active) BrandBlueTint else Color.White,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) BrandBlue else BorderSoft),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        selectedMethod = method
+                                        validationError = null
+                                    }
+                            ) {
+                                Text(
+                                    text = method,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) BrandBlue else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedMethod == "UPI" || selectedMethod == "UPI Autopay") {
+                        OutlinedTextField(
+                            value = upiIdInput,
+                            onValueChange = {
+                                upiIdInput = it.trim()
+                                validationError = null
+                            },
+                            label = {
+                                Text(
+                                    if (selectedPlan.id == "autopay_1_699") "UPI ID (Required for Autopay)" else "UPI ID (Optional, e.g. name@okaxis)",
+                                    fontSize = 12.sp
+                                )
+                            },
+                            placeholder = { Text("student@okicici", fontSize = 13.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = BrandBlue,
+                                unfocusedBorderColor = BorderSoft
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (selectedPlan.id == "autopay_1_699") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    autopayConsent = !autopayConsent
+                                    validationError = null
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = autopayConsent,
+                                onCheckedChange = {
+                                    autopayConsent = it
+                                    validationError = null
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = BrandBlue)
+                            )
+                            Text(
+                                text = "I agree to ₹1 trial for 30 days, then ₹699/year UPI Autopay (cancel anytime).",
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    if (!validationError.isNullOrBlank()) {
+                        Surface(
+                            color = BrandRedSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BrandRedBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = validationError!!,
+                                fontSize = 12.sp,
+                                color = BrandRed,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val cleanUpi = upiIdInput.trim()
+                            when {
+                                selectedPlan.id == "autopay_1_699" && cleanUpi.isEmpty() -> {
+                                    validationError = "Please enter a valid UPI ID (e.g. name@okaxis) for ₹1 UPI Autopay."
+                                }
+                                cleanUpi.isNotEmpty() && !UPI_ID_REGEX.matches(cleanUpi) -> {
+                                    validationError = "UPI ID format is invalid. Example: student@ybl or name@okicici."
+                                }
+                                selectedPlan.id == "autopay_1_699" && !autopayConsent -> {
+                                    validationError = "Please tick the autopay mandate checkbox to continue."
+                                }
+                                else -> {
+                                    validationError = null
+                                    onActivatePlan(selectedPlan, selectedMethod, cleanUpi)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(vertical = 13.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Activate ${selectedPlan.title} (₹${selectedPlan.amountInr})",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    Text(
+                        text = "Debug preview note: This APK activates the pass locally on your device for testing. Production Play Store builds verify live payments via Google Play Billing / Razorpay.",
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = TextMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                PlanRow("Monthly Pass", "₹51 / month", "All 28 States + Central Exams")
-                PlanRow("Yearly Pass", "₹599 / year", "Save best value · Full CBT access")
-                PlanRow("UPI Autopay Trial", "₹1 trial", "Instant unlock · Cancel anytime")
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-            ) {
-                Text("Done")
-            }
-        },
-        dismissButton = {
-            if (user != null) {
-                TextButton(onClick = onSignOut) {
-                    Text("Sign Out", color = BrandRed)
+                // Payment History
+                if (payments.isNotEmpty()) {
+                    HorizontalDivider(color = BorderSoft)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                        Text("Payment History", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        payments.take(5).forEach { entry ->
+                            Surface(
+                                color = SurfaceBg,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(entry.planTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                        Text("${entry.method} · ${entry.dateLabel}", fontSize = 10.sp, color = TextMuted)
+                                    }
+                                    Text("₹${entry.amountInr}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandEmerald)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-    )
+    }
 }
 
 @Composable
-private fun PlanRow(title: String, price: String, subtitle: String) {
+private fun PlanOptionCard(
+    plan: SubscriptionPlanOption,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     Surface(
-        color = Color.White,
+        color = if (selected) BrandBlueTint else Color.White,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, BorderSoft),
-        modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) BrandBlue else BorderSoft),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Text(subtitle, fontSize = 11.sp, color = TextMuted)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(plan.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    if (plan.badge.isNotBlank()) {
+                        Surface(
+                            color = if (plan.id == "yearly_599") BrandEmerald else BrandAmberBright,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = plan.badge,
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(plan.subtitle, fontSize = 11.sp, color = TextMuted, lineHeight = 15.sp)
             }
-            Text(price, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = plan.priceLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) BrandBlue else TextPrimary,
+                textAlign = TextAlign.End
+            )
         }
     }
 }

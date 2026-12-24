@@ -176,12 +176,12 @@ class MostTestApi {
                             subject = obj.optString("subject", "Full Syllabus"),
                             questionCount = obj.optInt("questionCount", 25),
                             durationMinutes = obj.optInt("durationMinutes", 30),
-                            status = obj.optString("status", "LIVE"),
+                            status = obj.optString("status", "live").uppercase(),
                             startTimeLabel = obj.optString("startTimeLabel", "09:00 AM"),
                             endTimeLabel = obj.optString("endTimeLabel", "11:00 PM"),
                             marksPerQuestion = obj.optDouble("marksPerQuestion", 2.0),
                             negativeMarking = obj.optDouble("negativeMarking", 0.5),
-                            activeLearners = obj.optInt("participantCount", 120 + i * 35)
+                            activeLearners = obj.optInt("activeCandidates", obj.optInt("participantCount", 120 + i * 35))
                         )
                     )
                 }
@@ -200,9 +200,12 @@ class MostTestApi {
                 )
             }
             try {
+                val payload = JSONObject()
+                    .put("questionCount", room.questionCount)
+                    .put("language", language.apiValue)
                 val req = Request.Builder()
                     .url("$baseUrl/api/live-exams/${room.id}/start")
-                    .post("{}".toRequestBody(jsonType))
+                    .post(payload.toString().toRequestBody(jsonType))
                     .header("Accept", "application/json")
                     .build()
 
@@ -212,12 +215,43 @@ class MostTestApi {
                         ?: throw IllegalStateException("Missing paper")
                     val parsed = parsePaper(paperObj)
                     if (parsed.questions.isNotEmpty()) parsed
-                    else LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject)
+                    else LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
                 }
             } catch (_: Exception) {
-                LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject)
+                LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
             }
         }
+
+    suspend fun submitLiveResult(
+        roomId: String,
+        candidateName: String,
+        score: Double,
+        maxScore: Double,
+        accuracyPercent: Int,
+        timeTakenSeconds: Int
+    ): Int? = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) return@withContext null
+        try {
+            val payload = JSONObject()
+                .put("candidateName", candidateName.ifBlank { "Student" })
+                .put("score", score)
+                .put("maxScore", maxScore)
+                .put("accuracyPercent", accuracyPercent)
+                .put("timeTakenSeconds", timeTakenSeconds)
+            val req = Request.Builder()
+                .url("$baseUrl/api/live-exams/$roomId/submit")
+                .post(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@withContext null
+                val rank = JSONObject(res.body?.string().orEmpty()).optInt("rank", -1)
+                if (rank > 0) rank else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun parsePaper(obj: JSONObject): ExamPaper {
         val qArr = obj.optJSONArray("questions") ?: JSONArray()

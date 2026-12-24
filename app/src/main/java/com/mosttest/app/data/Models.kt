@@ -152,3 +152,36 @@ enum class MainNavTab(val shortLabel: String, val topBarTitle: String) {
     SCANNER("Scan", "Paper Scanner"),
     PAPERS("Papers", "My Saved Papers")
 }
+
+data class SubscriptionPlanOption(
+    val id: String,
+    val title: String,
+    val priceLabel: String,
+    val amountInr: Int,
+    val durationDays: Int,
+    val subtitle: String,
+    val badge: String = ""
+)
+
+data class ActiveSubscription(
+    val planId: String,
+    val planTitle: String,
+    val paymentMethod: String,
+    val upiId: String = "",
+    val activatedAtMillis: Long,
+    val expiresAtMillis: Long,
+    val isAutopayTrial: Boolean = false
+) {
+    fun isActive(nowMillis: Long = System.currentTimeMillis()): Boolean = expiresAtMillis > nowMillis
+    fun daysLeft(nowMillis: Long = System.currentTimeMillis()): Int =
+        (((expiresAtMillis - nowMillis).coerceAtLeast(0L)) / 86_400_000L).toInt().coerceAtLeast(0)
+}
+
+data class SubscriptionPaymentEntry(
+    val id: String,
+    val planTitle: String,
+    val amountInr: Int,
+    val method: String,
+    val dateLabel: String
+)
+

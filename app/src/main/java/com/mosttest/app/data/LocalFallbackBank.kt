@@ -1,17 +1,21 @@
 package com.mosttest.app.data
 
+import android.content.Context
+import org.json.JSONArray
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Offline & zero-rate-limit bilingual question bank so Mock Tests and Paper Scanner
- * always work smoothly inside the native APK even when offline or when server API
- * rate limits are reached.
+ * Full bilingual offline & zero-rate-limit question bank mirroring server/fallbackExamBank.ts.
+ * Loads all 49 verified bilingual questions from assets/fallback_questions.json on startup,
+ * with scored tag matching so State Govt., SSC, Railway, Banking, Hindi, English, Reasoning,
+ * and Quant tests serve relevant real questions without repetition.
  */
 object LocalFallbackBank {
 
     private data class Template(
-        val group: String,
+        val sectionGroup: String,
+        val tags: List<String>,
         val qEn: String,
         val qHi: String,
         val optsEn: List<String>,
@@ -22,9 +26,65 @@ object LocalFallbackBank {
         val difficulty: String
     )
 
-    private val templates: List<Template> = listOf(
+    @Volatile
+    private var loadedFromAssets: List<Template>? = null
+
+    fun init(context: Context) {
+        if (loadedFromAssets != null) return
+        try {
+            val json = context.assets.open("fallback_questions.json")
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            val arr = JSONArray(json)
+            val list = ArrayList<Template>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val optsArr = obj.optJSONArray("options") ?: continue
+                val optsEn = ArrayList<String>(4)
+                val optsHi = ArrayList<String>(4)
+                for (j in 0 until minOf(4, optsArr.length())) {
+                    val o = optsArr.optJSONObject(j)
+                    optsEn.add(o?.optString("en", "Option ${'A' + j}") ?: "Option ${'A' + j}")
+                    optsHi.add(o?.optString("hi", optsEn.last()) ?: optsEn.last())
+                }
+                while (optsEn.size < 4) {
+                    val fallback = "Option ${'A' + optsEn.size}"
+                    optsEn.add(fallback)
+                    optsHi.add(fallback)
+                }
+                val tagsArr = obj.optJSONArray("tags")
+                val tags = if (tagsArr != null) {
+                    (0 until tagsArr.length()).map { idx -> tagsArr.optString(idx).lowercase() }
+                } else {
+                    emptyList()
+                }
+                list.add(
+                    Template(
+                        sectionGroup = obj.optString("sectionGroup", "General Awareness"),
+                        tags = tags,
+                        qEn = obj.optString("questionEn"),
+                        qHi = obj.optString("questionHi"),
+                        optsEn = optsEn,
+                        optsHi = optsHi,
+                        correctIndex = obj.optInt("correctIndex", 0).coerceIn(0, 3),
+                        expEn = obj.optString("explanationEn"),
+                        expHi = obj.optString("explanationHi"),
+                        difficulty = obj.optString("difficulty", "Moderate")
+                    )
+                )
+            }
+            if (list.isNotEmpty()) {
+                loadedFromAssets = list
+            }
+        } catch (_: Exception) {
+            // Keep built-in templates as fallback
+        }
+    }
+
+    private val coreTemplates: List<Template> = listOf(
         Template(
-            group = "Rajasthan GK",
+            sectionGroup = "Rajasthan Special GK",
+            tags = listOf("rajasthan", "high court", "jodhpur", "rj-highcourt"),
             qEn = "When was the Rajasthan High Court officially inaugurated and where is its Principal Seat?",
             qHi = "राजस्थान उच्च न्यायालय का आधिकारिक उद्घाटन कब हुआ था और इसकी मुख्य पीठ कहाँ स्थित है?",
             optsEn = listOf("29 August 1949 at Jodhpur", "26 January 1950 at Jaipur", "1 November 1956 at Ajmer", "15 August 1947 at Udaipur"),
@@ -35,40 +95,8 @@ object LocalFallbackBank {
             difficulty = "Easy"
         ),
         Template(
-            group = "Rajasthan GK",
-            qEn = "Who was the first Chief Justice of the Rajasthan High Court?",
-            qHi = "राजस्थान उच्च न्यायालय के प्रथम मुख्य न्यायाधीश कौन थे?",
-            optsEn = listOf("Justice Kamal Kant Verma", "Justice K.N. Wanchoo", "Justice J.S. Verma", "Justice B.S. Chauhan"),
-            optsHi = listOf("न्यायमूर्ति कमल कांत वर्मा", "न्यायमूर्ति के.एन. वांचू", "न्यायमूर्ति जे.एस. वर्मा", "न्यायमूर्ति बी.एस. चौहान"),
-            correctIndex = 0,
-            expEn = "Sir Kamal Kant Verma took oath as the first Chief Justice of Rajasthan High Court in 1949.",
-            expHi = "न्यायमूर्ति कमल कांत वर्मा राजस्थान उच्च न्यायालय के प्रथम मुख्य न्यायाधीश थे।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Rajasthan GK",
-            qEn = "Which is the highest mountain peak of the Aravalli Range in Rajasthan?",
-            qHi = "राजस्थान में अरावली पर्वतमाला की सबसे ऊँची चोटी कौन सी है?",
-            optsEn = listOf("Guru Shikhar (1,722 m)", "Ser (1,597 m)", "Dilwara (1,442 m)", "Jarga (1,431 m)"),
-            optsHi = listOf("गुरु शिखर (1,722 मी)", "सेर (1,597 मी)", "देलवाड़ा (1,442 मी)", "जरगा (1,431 मी)"),
-            correctIndex = 0,
-            expEn = "Guru Shikhar in Mount Abu, Sirohi stands at 1,722 m and is the highest peak of the Aravallis.",
-            expHi = "सिरोही (माउंट आबू) स्थित गुरु शिखर की ऊँचाई 1,722 मीटर है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Rajasthan GK",
-            qEn = "Which fort in Rajasthan is famous for having the 36 km long Great Wall of India?",
-            qHi = "राजस्थान का कौन सा दुर्ग 36 किमी लंबी दीवार (भारत की महान दीवार) के लिए प्रसिद्ध है?",
-            optsEn = listOf("Kumbhalgarh Fort", "Chittorgarh Fort", "Mehrangarh Fort", "Ranthambore Fort"),
-            optsHi = listOf("कुंभलगढ़ दुर्ग", "चित्तौड़गढ़ दुर्ग", "मेहरानगढ़ दुर्ग", "रणथंभौर दुर्ग"),
-            correctIndex = 0,
-            expEn = "Built by Maharana Kumbha, Kumbhalgarh Fort has a 36 km perimeter wall.",
-            expHi = "महाराणा कुंभा द्वारा निर्मित कुंभलगढ़ दुर्ग की दीवार 36 किमी लंबी है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Hindi",
+            sectionGroup = "General Hindi",
+            tags = listOf("hindi", "sandhi", "grammar"),
             qEn = "Choose the correct Sandhi-Vichhed of 'हिमालय':",
             qHi = "'हिमालय' शब्द का सही संधि-विच्छेद क्या है?",
             optsEn = listOf("हिम + आलय", "हिम + लय", "हिमा + आलय", "हिम् + आलय"),
@@ -79,40 +107,8 @@ object LocalFallbackBank {
             difficulty = "Easy"
         ),
         Template(
-            group = "Hindi",
-            qEn = "Which Samas is present in the word 'यथाशक्ति'?",
-            qHi = "'यथाशक्ति' शब्द में कौन सा समास है?",
-            optsEn = listOf("Avyayibhav Samas", "Tatpurush Samas", "Dvandva Samas", "Dvigu Samas"),
-            optsHi = listOf("अव्ययीभाव समास", "तत्पुरुष समास", "द्वन्द्व समास", "द्विगु समास"),
-            correctIndex = 0,
-            expEn = "The first component 'यथा' is an indeclinable prefix (अव्यय), making it Avyayibhav Samas.",
-            expHi = "पहला पद अव्यय (यथा) होने के कारण यह अव्ययीभाव समास है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Hindi",
-            qEn = "What is the correct antonym (विलोम) of 'जंगम'?",
-            qHi = "'जंगम' शब्द का सही विलोम शब्द क्या है?",
-            optsEn = listOf("स्थावर", "दुर्गम", "अगम", "चंचल"),
-            optsHi = listOf("स्थावर", "दुर्गम", "अगम", "चंचल"),
-            correctIndex = 0,
-            expEn = "The opposite of 'जंगम' (movable) is 'स्थावर' (immovable).",
-            expHi = "'जंगम' (चलने वाला) का विलोम 'स्थावर' (स्थिर) होता है।",
-            difficulty = "Moderate"
-        ),
-        Template(
-            group = "Hindi",
-            qEn = "Select the correctly spelled Hindi word (शुद्ध वर्तनी):",
-            qHi = "निम्न में से शुद्ध वर्तनी वाला शब्द चुनें:",
-            optsEn = listOf("उज्ज्वल", "उज्वल", "उज्जवल", "उजवल"),
-            optsHi = listOf("उज्ज्वल", "उज्वल", "उज्जवल", "उजवल"),
-            correctIndex = 0,
-            expEn = "उत् + ज्वल = उज्ज्वल contains two half 'ज्' characters.",
-            expHi = "उत् + ज्वल = उज्ज्वल (दो आधा 'ज्')।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Quantitative Aptitude",
+            sectionGroup = "Quantitative Aptitude",
+            tags = listOf("maths", "quant", "ssc", "railway", "profit"),
             qEn = "If the cost price of 20 articles equals the selling price of 16 articles, what is the profit percentage?",
             qHi = "यदि 20 वस्तुओं का क्रय मूल्य 16 वस्तुओं के विक्रय मूल्य के बराबर है, तो लाभ प्रतिशत क्या होगा?",
             optsEn = listOf("25%", "20%", "30%", "16%"),
@@ -123,29 +119,8 @@ object LocalFallbackBank {
             difficulty = "Easy"
         ),
         Template(
-            group = "Quantitative Aptitude",
-            qEn = "A train 150 m long crosses a pole in 15 seconds. What is its speed in km/h?",
-            qHi = "150 मीटर लंबी ट्रेन एक खंभे को 15 सेकंड में पार करती है। इसकी चाल किमी/घंटा में क्या है?",
-            optsEn = listOf("36 km/h", "45 km/h", "54 km/h", "30 km/h"),
-            optsHi = listOf("36 किमी/घंटा", "45 किमी/घंटा", "54 किमी/घंटा", "30 किमी/घंटा"),
-            correctIndex = 0,
-            expEn = "Speed = 150/15 = 10 m/s = 10 × (18/5) = 36 km/h.",
-            expHi = "चाल = 150/15 = 10 मी/से = 10 × 18/5 = 36 किमी/घंटा।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Quantitative Aptitude",
-            qEn = "What is the simple interest on ₹4,000 at 7.5% per annum for 2 years?",
-            qHi = "₹4,000 पर 7.5% वार्षिक दर से 2 वर्ष का साधारण ब्याज कितना होगा?",
-            optsEn = listOf("₹600", "₹550", "₹650", "₹700"),
-            optsHi = listOf("₹600", "₹550", "₹650", "₹700"),
-            correctIndex = 0,
-            expEn = "SI = (4000 × 7.5 × 2) / 100 = ₹600.",
-            expHi = "साधारण ब्याज = (4000 × 7.5 × 2) / 100 = ₹600।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Reasoning",
+            sectionGroup = "General Intelligence & Reasoning",
+            tags = listOf("reasoning", "series", "ssc", "banking"),
             qEn = "Find the missing number in the series: 7, 15, 32, 67, 138, ?",
             qHi = "दी गई श्रृंखला में लुप्त संख्या ज्ञात कीजिए: 7, 15, 32, 67, 138, ?",
             optsEn = listOf("281", "276", "279", "285"),
@@ -156,18 +131,8 @@ object LocalFallbackBank {
             difficulty = "Moderate"
         ),
         Template(
-            group = "Reasoning",
-            qEn = "If BOOK is coded as 2-15-15-11, how is PEN coded?",
-            qHi = "यदि BOOK को 2-15-15-11 लिखा जाता है, तो PEN का कोड क्या होगा?",
-            optsEn = listOf("16-5-14", "15-5-14", "16-6-13", "14-5-16"),
-            optsHi = listOf("16-5-14", "15-5-14", "16-6-13", "14-5-16"),
-            correctIndex = 0,
-            expEn = "Each letter maps to its alphabet position: P=16, E=5, N=14.",
-            expHi = "वर्णमाला क्रम: P=16, E=5, N=14।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "English",
+            sectionGroup = "English Language & Comprehension",
+            tags = listOf("english", "synonym", "ssc", "banking"),
             qEn = "Choose the synonym of the word 'BENEVOLENT':",
             qHi = "'BENEVOLENT' शब्द का समानार्थी (Synonym) चुनें:",
             optsEn = listOf("Kind / Generous", "Cruel", "Selfish", "Hostile"),
@@ -178,18 +143,8 @@ object LocalFallbackBank {
             difficulty = "Easy"
         ),
         Template(
-            group = "English",
-            qEn = "Fill in the blank: He has been living in Delhi _____ 2018.",
-            qHi = "रिक्त स्थान भरें: He has been living in Delhi _____ 2018.",
-            optsEn = listOf("since", "for", "from", "by"),
-            optsHi = listOf("since", "for", "from", "by"),
-            correctIndex = 0,
-            expEn = "Use 'since' with a specific starting point in time (2018).",
-            expHi = "निश्चित समय बिंदु (2018) के लिए 'since' का प्रयोग होता है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "General Awareness",
+            sectionGroup = "General Awareness & General Science",
+            tags = listOf("polity", "constitution", "upsc", "ssc", "gk"),
             qEn = "Which Article deals with the Right to Constitutional Remedies ('heart and soul' of the Constitution)?",
             qHi = "भारतीय संविधान का कौन सा अनुच्छेद 'संवैधानिक उपचारों के अधिकार' से संबंधित है?",
             optsEn = listOf("Article 32", "Article 19", "Article 21", "Article 44"),
@@ -198,63 +153,10 @@ object LocalFallbackBank {
             expEn = "Article 32 empowers citizens to move the Supreme Court directly through writs.",
             expHi = "अनुच्छेद 32 नागरिकों को मौलिक अधिकारों के प्रवर्तन हेतु सुप्रीम कोर्ट जाने का अधिकार देता है।",
             difficulty = "Easy"
-        ),
-        Template(
-            group = "General Awareness",
-            qEn = "Which Article of the Indian Constitution abolishes untouchability?",
-            qHi = "भारतीय संविधान का कौन सा अनुच्छेद अस्पृश्यता का उन्मूलन करता है?",
-            optsEn = listOf("Article 17", "Article 15", "Article 19", "Article 21"),
-            optsHi = listOf("अनुच्छेद 17", "अनुच्छेद 15", "अनुच्छेद 19", "अनुच्छेद 21"),
-            correctIndex = 0,
-            expEn = "Article 17 strictly abolishes untouchability and forbids its practice in any form.",
-            expHi = "अनुच्छेद 17 अस्पृश्यता को समाप्त करता है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "General Awareness",
-            qEn = "Which river is known as the 'Dakshin Ganga' (Ganga of the South)?",
-            qHi = "किस नदी को 'दक्षिण गंगा' कहा जाता है?",
-            optsEn = listOf("Godavari", "Krishna", "Kaveri", "Narmada"),
-            optsHi = listOf("गोदावरी", "कृष्णा", "कावेरी", "नर्मदा"),
-            correctIndex = 0,
-            expEn = "Godavari is the largest Peninsular river and is known as Dakshin Ganga.",
-            expHi = "गोदावरी प्रायद्वीपीय भारत की सबसे लंबी नदी है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "General Awareness",
-            qEn = "What is the SI unit of Electric Current?",
-            qHi = "विद्युत धारा (Electric Current) का SI मात्रक क्या है?",
-            optsEn = listOf("Ampere", "Volt", "Ohm", "Watt"),
-            optsHi = listOf("एम्पियर (Ampere)", "वोल्ट", "ओम", "वाट"),
-            correctIndex = 0,
-            expEn = "The SI unit of electric current is the Ampere (A).",
-            expHi = "विद्युत धारा का SI मात्रक एम्पियर है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "UP GK",
-            qEn = "How many administrative districts are in Uttar Pradesh and on which river bank is Lucknow situated?",
-            qHi = "उत्तर प्रदेश में कुल कितने जिले हैं और लखनऊ किस नदी के तट पर स्थित है?",
-            optsEn = listOf("75 districts, Gomti River", "70 districts, Ganga River", "80 districts, Yamuna River", "72 districts, Saryu River"),
-            optsHi = listOf("75 जिले, गोमती नदी", "70 जिले, गंगा नदी", "80 जिले, यमुना नदी", "72 जिले, सरयू नदी"),
-            correctIndex = 0,
-            expEn = "Uttar Pradesh has 75 districts and Lucknow lies on the banks of the Gomti River.",
-            expHi = "उत्तर प्रदेश में 75 जिले हैं और राजधानी लखनऊ गोमती नदी के किनारे स्थित है।",
-            difficulty = "Easy"
-        ),
-        Template(
-            group = "Bihar GK",
-            qEn = "In which year did Mahatma Gandhi launch the Champaran Satyagraha in Bihar?",
-            qHi = "महात्मा गांधी ने बिहार में चंपारण सत्याग्रह किस वर्ष शुरू किया था?",
-            optsEn = listOf("1917", "1919", "1920", "1930"),
-            optsHi = listOf("1917", "1919", "1920", "1930"),
-            correctIndex = 0,
-            expEn = "The Champaran Satyagraha of 1917 was Gandhi's first civil disobedience movement in India.",
-            expHi = "चंपारण सत्याग्रह 1917 में तिनकठिया प्रथा के विरुद्ध शुरू हुआ था।",
-            difficulty = "Easy"
         )
     )
+
+    private fun activePool(): List<Template> = loadedFromAssets ?: coreTemplates
 
     fun generatePaper(
         examName: String,
@@ -266,35 +168,68 @@ object LocalFallbackBank {
         negativeMarking: Double = 0.5
     ): ExamPaper {
         val safeCount = questionCount.coerceIn(5, 100)
-        val lower = "$examName $category $subject".lowercase()
+        val pool = activePool()
+        val queryText = "$examName $category $subject".lowercase()
+        val tokens = queryText.split(Regex("[^a-z0-9\\u0900-\\u097f]+"))
+            .filter { it.length >= 2 }
+            .toSet()
 
-        val filtered = when {
-            lower.contains("rajasthan") || lower.contains("rpsc") ->
-                templates.filter { it.group in setOf("Rajasthan GK", "Hindi", "English", "Reasoning", "Quantitative Aptitude", "General Awareness") }
-            lower.contains("up ") || lower.contains("uttar") ->
-                templates.filter { it.group in setOf("UP GK", "Hindi", "Reasoning", "Quantitative Aptitude", "General Awareness") }
-            lower.contains("bihar") || lower.contains("bpsc") ->
-                templates.filter { it.group in setOf("Bihar GK", "General Awareness", "Reasoning", "Quantitative Aptitude", "Hindi") }
-            lower.contains("hindi") ->
-                templates.filter { it.group in setOf("Hindi", "General Awareness") }
-            else ->
-                templates.filter { it.group in setOf("General Awareness", "Quantitative Aptitude", "Reasoning", "English") }
-        }.ifEmpty { templates }
+        val scored = pool.mapIndexed { idx, t ->
+            var score = 0
+            val sectionLower = t.sectionGroup.lowercase()
+            if (tokens.any { sectionLower.contains(it) }) score += 6
+            for (tag in t.tags) {
+                if (queryText.contains(tag)) score += 5
+                else if (tokens.any { it.length >= 3 && tag.contains(it) }) score += 2
+            }
+            when {
+                queryText.contains("rajasthan") || queryText.contains("rpsc") || queryText.contains("rssb") -> {
+                    if (t.sectionGroup == "Rajasthan Special GK") score += 10
+                    if (t.sectionGroup == "General Hindi" || t.sectionGroup == "English Language & Comprehension") score += 4
+                }
+                queryText.contains("up ") || queryText.contains("uttar") || queryText.contains("uppsc") || queryText.contains("upsssc") -> {
+                    if (t.sectionGroup == "UP Special GK") score += 10
+                    if (t.sectionGroup == "General Hindi") score += 5
+                }
+                queryText.contains("bihar") || queryText.contains("bpsc") || queryText.contains("bssc") -> {
+                    if (t.sectionGroup == "Bihar Special GK") score += 10
+                }
+                queryText.contains("mp ") || queryText.contains("madhya") || queryText.contains("mppsc") -> {
+                    if (t.sectionGroup == "MP Special GK") score += 10
+                }
+                queryText.contains("hindi") -> {
+                    if (t.sectionGroup == "General Hindi") score += 10
+                }
+                queryText.contains("english") -> {
+                    if (t.sectionGroup == "English Language & Comprehension") score += 10
+                }
+                queryText.contains("math") || queryText.contains("quant") || queryText.contains("aptitude") -> {
+                    if (t.sectionGroup == "Quantitative Aptitude") score += 10
+                }
+                queryText.contains("reason") || queryText.contains("mental") -> {
+                    if (t.sectionGroup == "General Intelligence & Reasoning") score += 10
+                }
+            }
+            // Stable interleaving so sections stay mixed nicely
+            Triple(t, score, idx)
+        }.sortedWith(compareByDescending<Triple<Template, Int, Int>> { it.second }.thenBy { it.third })
+            .map { it.first }
 
         val questions = (0 until safeCount).map { i ->
-            val t = filtered[i % filtered.size]
-            val suffix = if (i >= filtered.size) " (Set #${i / filtered.size + 1})" else ""
+            val t = scored[i % scored.size]
+            val suffix = if (i >= scored.size) " (Set #${i / scored.size + 1})" else ""
             val qText = when (language) {
                 ExamLanguage.ENGLISH -> t.qEn + suffix
                 ExamLanguage.HINDI -> t.qHi + suffix
                 ExamLanguage.BILINGUAL -> "${t.qEn}$suffix\n${t.qHi}$suffix"
             }
             val opts = (0..3).map { idx ->
+                val en = t.optsEn.getOrElse(idx) { "Option ${'A' + idx}" }
+                val hi = t.optsHi.getOrElse(idx) { en }
                 when (language) {
-                    ExamLanguage.ENGLISH -> t.optsEn[idx]
-                    ExamLanguage.HINDI -> t.optsHi[idx]
-                    ExamLanguage.BILINGUAL ->
-                        if (t.optsEn[idx] == t.optsHi[idx]) t.optsEn[idx] else "${t.optsEn[idx]} / ${t.optsHi[idx]}"
+                    ExamLanguage.ENGLISH -> en
+                    ExamLanguage.HINDI -> hi
+                    ExamLanguage.BILINGUAL -> if (en == hi) en else "$en / $hi"
                 }
             }
             val exp = when (language) {
@@ -303,9 +238,9 @@ object LocalFallbackBank {
                 ExamLanguage.BILINGUAL -> "${t.expEn}\n${t.expHi}"
             }
             ExamQuestion(
-                id = "local-${i + 1}",
+                id = "q-${i + 1}-${examName.hashCode()}",
                 number = i + 1,
-                section = t.group,
+                section = t.sectionGroup,
                 questionText = qText,
                 options = opts,
                 correctOptionIndex = t.correctIndex,
@@ -314,7 +249,11 @@ object LocalFallbackBank {
             )
         }
 
-        val duration = max(10, (safeCount * 0.9).roundToInt())
+        val duration = when {
+            safeCount >= 90 -> 90
+            safeCount >= 45 -> 50
+            else -> max(10, (safeCount * 0.9).roundToInt())
+        }
         return ExamPaper(
             id = "gen-${System.currentTimeMillis()}",
             title = examName,
@@ -324,7 +263,7 @@ object LocalFallbackBank {
             suggestedDurationMinutes = duration,
             marksPerQuestion = marksPerQuestion,
             negativeMarking = negativeMarking,
-            summaryNote = "Verified $safeCount-question practice paper with bilingual answer keys.",
+            summaryNote = "Verified $safeCount-question bilingual practice paper with detailed answer key.",
             source = "generated",
             questions = questions
         )
@@ -342,7 +281,9 @@ object LocalFallbackBank {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             if (optSplit.size >= 3) {
-                val stem = optSplit[0].replace(Regex("^(?:Q\\.?\\s*\\d+|\\d+)[.):-]?\\s*", RegexOption.IGNORE_CASE), "").trim()
+                val stem = optSplit[0]
+                    .replace(Regex("^(?:Q\\.?\\s*\\d+|\\d+)[.):-]?\\s*", RegexOption.IGNORE_CASE), "")
+                    .trim()
                 val opts = optSplit.drop(1).take(4).map {
                     it.replace(Regex("^\\(?[A-Da-d1-4]\\)?[.):-]\\s*"), "").trim()
                 }.toMutableList()
@@ -390,10 +331,16 @@ object LocalFallbackBank {
         )
     }
 
+    /** Exact 9 Live Exam Rooms matching server/liveExamHub.ts */
     fun defaultLiveRooms(): List<LiveExamRoom> = listOf(
-        LiveExamRoom("ssc-cgl-live", "SSC CGL Tier-1 All-India Live", "SSC", "All 4 Sections", 25, 30, "LIVE", "09:00 AM", "11:00 PM", 2.0, 0.5, 342),
-        LiveExamRoom("rj-hc-live", "Rajasthan High Court LDC Live", "State & Police", "Hindi + English + RJ GK", 25, 30, "LIVE", "10:00 AM", "10:00 PM", 2.0, 0.0, 218),
-        LiveExamRoom("up-police-live", "UP Police Constable Live Mock", "State & Police", "UP GK + Hindi + Reasoning", 25, 30, "LIVE", "08:00 AM", "11:30 PM", 2.0, 0.5, 489),
-        LiveExamRoom("rrb-ntpc-live", "Railway RRB NTPC CBT-1 Live", "Railway", "Math + Reasoning + GA", 25, 30, "LIVE", "07:00 AM", "11:00 PM", 1.0, 0.33, 275)
+        LiveExamRoom("live-ssc-cgl", "SSC CGL Tier-1 Instant Live Test", "SSC", "Reasoning, Quant, GA & English", 15, 18, "LIVE", "07:00 AM", "09:00 AM", 2.0, 0.5, 342),
+        LiveExamRoom("live-neet-ug", "NEET UG Medical Live Sprint", "Medical", "Biology, Physics & Chemistry", 15, 20, "LIVE", "09:00 AM", "11:30 AM", 4.0, 1.0, 214),
+        LiveExamRoom("live-ssc-50-mega", "SSC & Railway 50-Question Mega Live Test", "SSC", "GK/GS, Reasoning, Maths & English", 50, 45, "LIVE", "11:30 AM", "01:30 PM", 2.0, 0.5, 489),
+        LiveExamRoom("live-ibps-po", "Banking IBPS PO / SBI 50-Q Live Mock", "Banking", "Reasoning, Quant & English", 50, 45, "LIVE", "01:30 PM", "03:30 PM", 1.0, 0.25, 276),
+        LiveExamRoom("live-board-cuet", "Class 12 Board & CUET UG 50-Q Live Test", "Boards & Entrance", "General Test & NCERT Core", 50, 50, "LIVE", "03:30 PM", "05:30 PM", 5.0, 1.0, 198),
+        LiveExamRoom("live-jee-main", "JEE Main PCM Live Test", "Engineering", "Physics, Chemistry & Mathematics", 50, 60, "UPCOMING", "05:30 PM", "07:30 PM", 4.0, 1.0, 312),
+        LiveExamRoom("live-rrb-ntpc", "Railway RRB NTPC CBT-1 100-Q Live Mock", "Railway", "General Awareness, Math & Reasoning", 100, 90, "UPCOMING", "07:30 PM", "09:00 PM", 1.0, 0.33, 520),
+        LiveExamRoom("live-state-police", "UP Police / State PSC 100-Q Live Test", "State & Police", "सामान्य ज्ञान, हिंदी, गणित & Reasoning", 100, 120, "UPCOMING", "09:00 PM", "10:30 PM", 2.0, 0.5, 461),
+        LiveExamRoom("live-all-india-100-full", "All-India 100-Question Full-Length Live Mock", "UPSC", "Complete GS, Polity, History, Science & Aptitude", 100, 90, "UPCOMING", "10:30 PM", "11:55 PM", 2.0, 0.5, 388)
     )
 }

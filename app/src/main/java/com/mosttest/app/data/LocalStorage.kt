@@ -202,6 +202,122 @@ class LocalStorage(context: Context) {
         prefs.edit().putString(KEY_SAVED_PAPERS, arr.toString()).apply()
     }
 
+    fun loadSubscription(): ActiveSubscription? {
+        val raw = prefs.getString(KEY_SUBSCRIPTION, null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            ActiveSubscription(
+                planId = o.optString("planId"),
+                planTitle = o.optString("planTitle"),
+                paymentMethod = o.optString("paymentMethod", "UPI"),
+                upiId = o.optString("upiId", ""),
+                activatedAtMillis = o.optLong("activatedAtMillis", 0L),
+                expiresAtMillis = o.optLong("expiresAtMillis", 0L),
+                isAutopayTrial = o.optBoolean("isAutopayTrial", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSubscription(sub: ActiveSubscription?) {
+        if (sub == null) {
+            prefs.edit().remove(KEY_SUBSCRIPTION).apply()
+            return
+        }
+        val o = JSONObject()
+            .put("planId", sub.planId)
+            .put("planTitle", sub.planTitle)
+            .put("paymentMethod", sub.paymentMethod)
+            .put("upiId", sub.upiId)
+            .put("activatedAtMillis", sub.activatedAtMillis)
+            .put("expiresAtMillis", sub.expiresAtMillis)
+            .put("isAutopayTrial", sub.isAutopayTrial)
+        prefs.edit().putString(KEY_SUBSCRIPTION, o.toString()).apply()
+    }
+
+    fun loadPayments(): List<SubscriptionPaymentEntry> {
+        val raw = prefs.getString(KEY_PAYMENTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                SubscriptionPaymentEntry(
+                    id = o.optString("id"),
+                    planTitle = o.optString("planTitle"),
+                    amountInr = o.optInt("amountInr", 0),
+                    method = o.optString("method", "UPI"),
+                    dateLabel = o.optString("dateLabel", "")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun recordPayment(entry: SubscriptionPaymentEntry): List<SubscriptionPaymentEntry> {
+        val next = (listOf(entry) + loadPayments()).take(20)
+        val arr = JSONArray()
+        next.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("planTitle", p.planTitle)
+                    .put("amountInr", p.amountInr)
+                    .put("method", p.method)
+                    .put("dateLabel", p.dateLabel)
+            )
+        }
+        prefs.edit().putString(KEY_PAYMENTS, arr.toString()).apply()
+        return next
+    }
+
+    fun loadSchedule(): List<ScheduledTestSlot>? {
+        val raw = prefs.getString(KEY_SCHEDULE, null) ?: return null
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ScheduledTestSlot(
+                    id = o.optString("id"),
+                    startTime = o.optString("startTime", "08:00"),
+                    endTime = o.optString("endTime", "09:00"),
+                    subject = o.optString("subject"),
+                    examName = o.optString("examName"),
+                    questionCount = o.optInt("questionCount", 15),
+                    language = o.optString("language", "bilingual"),
+                    bookTitle = o.optString("bookTitle", ""),
+                    chapterTitle = o.optString("chapterTitle", ""),
+                    notifyEnabled = o.optBoolean("notifyEnabled", true),
+                    completedDateKey = o.optString("completedDateKey", "")
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSchedule(slots: List<ScheduledTestSlot>) {
+        val arr = JSONArray()
+        slots.forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("startTime", s.startTime)
+                    .put("endTime", s.endTime)
+                    .put("subject", s.subject)
+                    .put("examName", s.examName)
+                    .put("questionCount", s.questionCount)
+                    .put("language", s.language)
+                    .put("bookTitle", s.bookTitle)
+                    .put("chapterTitle", s.chapterTitle)
+                    .put("notifyEnabled", s.notifyEnabled)
+                    .put("completedDateKey", s.completedDateKey)
+            )
+        }
+        prefs.edit().putString(KEY_SCHEDULE, arr.toString()).apply()
+    }
+
     companion object {
         private const val KEY_FREE_TESTS_USED = "free_tests_used"
         private const val KEY_CANDIDATE_NAME = "candidate_name"
@@ -210,5 +326,9 @@ class LocalStorage(context: Context) {
         private const val KEY_USER_GUEST = "user_guest"
         private const val KEY_ATTEMPTS = "attempts_json"
         private const val KEY_SAVED_PAPERS = "saved_papers_json"
+        private const val KEY_SUBSCRIPTION = "subscription_json"
+        private const val KEY_PAYMENTS = "payments_json"
+        private const val KEY_SCHEDULE = "schedule_json"
     }
 }
+

@@ -8,4 +8,6 @@ coverage/
 !.env.example
 .gradle/
 app/build/
-debug.keystore
+*.jks
+release.keystore
+*.p12

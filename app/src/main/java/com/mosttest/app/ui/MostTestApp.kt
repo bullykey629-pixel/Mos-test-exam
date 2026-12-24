@@ -31,12 +31,17 @@ import com.mosttest.app.data.LocalStorage
 import com.mosttest.app.data.MainNavTab
 import com.mosttest.app.data.MostTestApi
 import com.mosttest.app.data.SignedInAccount
+import com.mosttest.app.data.SubscriptionPaymentEntry
+import com.mosttest.app.data.SubscriptionPlanOption
 import com.mosttest.app.data.TestResultSummary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private sealed interface AppRoute {
     data object MainTabs : AppRoute
-    data class RunningCbt(val paper: ExamPaper) : AppRoute
+    data class RunningCbt(val paper: ExamPaper, val liveRoomId: String? = null) : AppRoute
     data class AnswerKey(val paper: ExamPaper) : AppRoute
     data class Result(val summary: TestResultSummary) : AppRoute
 }
@@ -46,7 +51,10 @@ fun MostTestApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = remember { MostTestApi() }
-    val storage = remember { LocalStorage(context) }
+    val storage = remember {
+        LocalFallbackBank.init(context)
+        LocalStorage(context)
+    }
 
     var signedInUser by remember { mutableStateOf(storage.loadSavedUser()) }
     var authProcessing by remember { mutableStateOf(false) }
@@ -62,11 +70,18 @@ fun MostTestApp() {
 
     var freeTestsUsed by remember { mutableIntStateOf(storage.loadFreeTestsUsed()) }
     val freeTestsRemaining = (2 - freeTestsUsed).coerceAtLeast(0)
+    var activeSubscription by remember {
+        mutableStateOf(storage.loadSubscription()?.takeIf { it.isActive() })
+    }
+    var payments by remember { mutableStateOf(storage.loadPayments()) }
+    val hasActivePass = activeSubscription?.isActive() == true
+
     var showPassDialog by remember { mutableStateOf(false) }
     var pendingPassLabel by remember { mutableStateOf<String?>(null) }
+    var pendingPassAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     var liveRooms by remember { mutableStateOf(LocalFallbackBank.defaultLiveRooms()) }
-    var schedule by remember { mutableStateOf(IndianExamsCatalog.defaultSchedule()) }
+    var schedule by remember { mutableStateOf(storage.loadSchedule() ?: IndianExamsCatalog.defaultSchedule()) }
     val books = remember { IndianExamsCatalog.defaultBookPlans() }
     val builtInPapers = remember { IndianExamsCatalog.defaultBuiltInPapers() }
     var savedPapers by remember { mutableStateOf(storage.loadSavedPaperTitles()) }
@@ -131,9 +146,21 @@ fun MostTestApp() {
         }
     }
 
-    fun launchCbt(paper: ExamPaper) {
-        freeTestsUsed = storage.incrementFreeTestsUsed()
-        route = AppRoute.RunningCbt(paper)
+    fun requireSubscription(label: String, action: () -> Unit) {
+        if (hasActivePass || freeTestsUsed < 2) {
+            action()
+        } else {
+            pendingPassLabel = label
+            pendingPassAction = action
+            showPassDialog = true
+        }
+    }
+
+    fun launchCbt(paper: ExamPaper, liveRoomId: String? = null) {
+        if (!hasActivePass) {
+            freeTestsUsed = storage.incrementFreeTestsUsed()
+        }
+        route = AppRoute.RunningCbt(paper, liveRoomId)
     }
 
     fun saveAndOpenPaper(paper: ExamPaper, startNow: Boolean) {
@@ -165,16 +192,53 @@ fun MostTestApp() {
         SubscriptionPassDialog(
             user = signedInUser,
             freeTestsRemaining = freeTestsRemaining,
-            hasActivePass = false,
+            activeSubscription = activeSubscription,
+            payments = payments,
             pendingLabel = pendingPassLabel,
             onDismiss = {
                 showPassDialog = false
                 pendingPassLabel = null
+                pendingPassAction = null
+            },
+            onActivatePlan = { plan: SubscriptionPlanOption, method: String, upiId: String ->
+                val now = System.currentTimeMillis()
+                val isAutopay = plan.id == "autopay_1_699"
+                val sub = com.mosttest.app.data.ActiveSubscription(
+                    planId = plan.id,
+                    planTitle = plan.title,
+                    paymentMethod = method,
+                    upiId = upiId,
+                    activatedAtMillis = now,
+                    expiresAtMillis = now + plan.durationDays.toLong() * 86_400_000L,
+                    isAutopayTrial = isAutopay
+                )
+                storage.saveSubscription(sub)
+                activeSubscription = sub
+                val dateLabel = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(now))
+                val entry = SubscriptionPaymentEntry(
+                    id = "pay-$now",
+                    planTitle = plan.title,
+                    amountInr = plan.amountInr,
+                    method = method,
+                    dateLabel = dateLabel
+                )
+                payments = storage.recordPayment(entry)
+                val nextAction = pendingPassAction
+                showPassDialog = false
+                pendingPassLabel = null
+                pendingPassAction = null
+                nextAction?.invoke()
+            },
+            onCancelPass = {
+                storage.saveSubscription(null)
+                activeSubscription = null
             },
             onSignOut = {
                 storage.saveUser(null)
                 signedInUser = null
                 showPassDialog = false
+                pendingPassLabel = null
+                pendingPassAction = null
                 route = AppRoute.MainTabs
             }
         )
@@ -186,8 +250,25 @@ fun MostTestApp() {
                 paper = current.paper,
                 onExit = { route = AppRoute.MainTabs },
                 onSubmit = { summary ->
-                    attempts = storage.saveAttempt(summary)
-                    route = AppRoute.Result(summary)
+                    scope.launch {
+                        val roomId = current.liveRoomId
+                        val finalSummary = if (roomId != null) {
+                            val serverRank = api.submitLiveResult(
+                                roomId = roomId,
+                                candidateName = signedInUser?.displayName ?: "Student",
+                                score = summary.netScore,
+                                maxScore = summary.maxScore,
+                                accuracyPercent = summary.accuracyPercent,
+                                timeTakenSeconds = summary.timeTakenSeconds
+                            )
+                            val fallbackRank = (100 - summary.accuracyPercent).coerceAtLeast(1)
+                            summary.copy(liveRank = serverRank ?: fallbackRank)
+                        } else {
+                            summary
+                        }
+                        attempts = storage.saveAttempt(finalSummary)
+                        route = AppRoute.Result(finalSummary)
+                    }
                 }
             )
         }
@@ -197,7 +278,11 @@ fun MostTestApp() {
                 paper = current.paper,
                 api = api,
                 language = selectedLanguage,
-                onStartExam = { launchCbt(current.paper) },
+                onStartExam = {
+                    requireSubscription(current.paper.title) {
+                        launchCbt(current.paper)
+                    }
+                },
                 onBack = { route = AppRoute.MainTabs }
             )
         }
@@ -212,22 +297,35 @@ fun MostTestApp() {
                     route = AppRoute.MainTabs
                 },
                 onViewAnswerKey = { route = AppRoute.AnswerKey(current.summary.paper) },
-                onRetake = { launchCbt(current.summary.paper) }
+                onRetake = {
+                    requireSubscription(current.summary.paper.title) {
+                        launchCbt(current.summary.paper)
+                    }
+                }
             )
         }
 
         AppRoute.MainTabs -> {
-            val passLabel = if (freeTestsRemaining > 0) "Unlock Pass" else "Renew Pass"
+            val activeSub = activeSubscription
+            val passLabel = when {
+                activeSub != null && activeSub.isActive() -> {
+                    val days = activeSub.daysLeft()
+                    if (activeSub.isAutopayTrial) "Autopay · ${days}d" else "Pass · ${days}d"
+                }
+                freeTestsRemaining > 0 -> "Unlock Pass"
+                else -> "Renew Pass"
+            }
             Scaffold(
                 containerColor = SurfaceBg,
                 topBar = {
                     MostTestTopBar(
                         title = activeTab.topBarTitle,
                         passLabel = passLabel,
-                        hasActivePass = false,
+                        hasActivePass = hasActivePass,
                         onLogoClick = { activeTab = MainNavTab.HOME },
                         onPassClick = {
                             pendingPassLabel = null
+                            pendingPassAction = null
                             showPassDialog = true
                         }
                     )
@@ -257,84 +355,98 @@ fun MostTestApp() {
                             language = selectedLanguage,
                             onLanguageChange = { selectedLanguage = it },
                             freeTestsRemaining = freeTestsRemaining,
-                            hasActivePass = false,
+                            hasActivePass = hasActivePass,
                             onOpenLiveTab = { activeTab = MainNavTab.LIVE },
                             onOpenScannerTab = { activeTab = MainNavTab.SCANNER },
                             onOpenScheduleTab = { activeTab = MainNavTab.SCHEDULE },
                             onLaunchStateExam = { group, exam ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Building ${group.stateName} · ${exam.shortLabel} ($selectedCount Q)..."
-                                    val paper = api.generateExam(
-                                        examName = "${group.stateName} — ${exam.examName}",
-                                        category = "${group.stateName} Govt Job",
-                                        subject = exam.subjects,
-                                        questionCount = selectedCount,
-                                        language = selectedLanguage,
-                                        marksPerQuestion = exam.marksPerQuestion,
-                                        negativeMarking = exam.negativeMarking
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = true)
+                                requireSubscription("${group.stateName} · ${exam.shortLabel}") {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Building ${group.stateName} · ${exam.shortLabel} ($selectedCount Q)..."
+                                        val paper = api.generateExam(
+                                            examName = "${group.stateName} — ${exam.examName}",
+                                            category = "${group.stateName} Govt Job",
+                                            subject = exam.subjects,
+                                            questionCount = selectedCount,
+                                            language = selectedLanguage,
+                                            marksPerQuestion = exam.marksPerQuestion,
+                                            negativeMarking = exam.negativeMarking
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = true)
+                                    }
                                 }
                             },
                             onLaunchPreset = { preset, startNow ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Building ${preset.name} ($selectedCount Q)..."
-                                    val paper = api.generateExam(
-                                        examName = preset.name,
-                                        category = preset.category,
-                                        subject = preset.subjects.firstOrNull() ?: "Full Syllabus",
-                                        questionCount = selectedCount,
-                                        language = selectedLanguage,
-                                        marksPerQuestion = preset.marksPerQuestion,
-                                        negativeMarking = preset.negativeMarking
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = startNow)
+                                val runner = {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Building ${preset.name} ($selectedCount Q)..."
+                                        val paper = api.generateExam(
+                                            examName = preset.name,
+                                            category = preset.category,
+                                            subject = preset.subjects.firstOrNull() ?: "Full Syllabus",
+                                            questionCount = selectedCount,
+                                            language = selectedLanguage,
+                                            marksPerQuestion = preset.marksPerQuestion,
+                                            negativeMarking = preset.negativeMarking
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = startNow)
+                                    }
                                 }
+                                if (startNow) requireSubscription(preset.name) { runner() } else runner()
                             },
                             onLaunchCustom = { name, subj, diff, startNow ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Building $name ($selectedCount Q)..."
-                                    val paper = api.generateExam(
-                                        examName = name,
-                                        category = "Custom",
-                                        subject = subj,
-                                        questionCount = selectedCount,
-                                        language = selectedLanguage,
-                                        difficulty = diff
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = startNow)
+                                val runner = {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Building $name ($selectedCount Q)..."
+                                        val paper = api.generateExam(
+                                            examName = name,
+                                            category = "Custom",
+                                            subject = subj,
+                                            questionCount = selectedCount,
+                                            language = selectedLanguage,
+                                            difficulty = diff
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = startNow)
+                                    }
                                 }
+                                if (startNow) requireSubscription(name) { runner() } else runner()
                             },
-                            onLaunchPaper = { paper -> launchCbt(paper) },
+                            onLaunchPaper = { paper ->
+                                requireSubscription(paper.title) { launchCbt(paper) }
+                            },
                             onViewAnswerKey = { paper -> route = AppRoute.AnswerKey(paper) },
                             onJoinLiveRoom = { room ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Joining ${room.examName}..."
-                                    val paper = api.startLiveRoom(room, selectedLanguage)
-                                    isLoading = false
-                                    launchCbt(paper)
+                                requireSubscription(room.examName) {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Joining ${room.examName}..."
+                                        val paper = api.startLiveRoom(room, selectedLanguage)
+                                        isLoading = false
+                                        launchCbt(paper, liveRoomId = room.id)
+                                    }
                                 }
                             },
                             onStartSlot = { slot ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Starting ${slot.subject}..."
-                                    val paper = api.generateExam(
-                                        examName = slot.examName,
-                                        category = "Daily Schedule",
-                                        subject = slot.subject,
-                                        questionCount = slot.questionCount,
-                                        language = selectedLanguage
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = true)
+                                requireSubscription(slot.subject) {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Starting ${slot.subject}..."
+                                        val paper = api.generateExam(
+                                            examName = slot.examName,
+                                            category = "Daily Schedule",
+                                            subject = slot.subject,
+                                            questionCount = slot.questionCount,
+                                            language = selectedLanguage
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = true)
+                                    }
                                 }
                             }
                         )
@@ -350,12 +462,14 @@ fun MostTestApp() {
                                 }
                             },
                             onJoinRoom = { room ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Loading ${room.examName}..."
-                                    val paper = api.startLiveRoom(room, selectedLanguage)
-                                    isLoading = false
-                                    launchCbt(paper)
+                                requireSubscription(room.examName) {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Loading ${room.examName}..."
+                                        val paper = api.startLiveRoom(room, selectedLanguage)
+                                        isLoading = false
+                                        launchCbt(paper, liveRoomId = room.id)
+                                    }
                                 }
                             }
                         )
@@ -364,43 +478,50 @@ fun MostTestApp() {
                             schedule = schedule,
                             books = books,
                             onStartSlot = { slot ->
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Preparing ${slot.subject}..."
-                                    val paper = api.generateExam(
-                                        examName = slot.examName,
-                                        category = "Daily Schedule",
-                                        subject = slot.subject,
-                                        questionCount = slot.questionCount,
-                                        language = selectedLanguage
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = true)
+                                requireSubscription(slot.subject) {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Preparing ${slot.subject}..."
+                                        val paper = api.generateExam(
+                                            examName = slot.examName,
+                                            category = "Daily Schedule",
+                                            subject = slot.subject,
+                                            questionCount = slot.questionCount,
+                                            language = selectedLanguage
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = true)
+                                    }
                                 }
                             },
                             onToggleNotify = { id ->
                                 schedule = schedule.map { if (it.id == id) it.copy(notifyEnabled = !it.notifyEnabled) else it }
+                                storage.saveSchedule(schedule)
                             },
                             onDeleteSlot = { id ->
                                 schedule = schedule.filter { it.id != id }
+                                storage.saveSchedule(schedule)
                             },
                             onAddSlot = { slot ->
                                 schedule = schedule + slot
+                                storage.saveSchedule(schedule)
                             },
                             onStartBookChapter = { book, idx ->
                                 val ch = book.chapters.getOrNull(idx) ?: return@DailyScheduleScreen
-                                scope.launch {
-                                    isLoading = true
-                                    loadingMessage = "Building Ch. ${ch.chapterNumber}: ${ch.title}..."
-                                    val paper = api.generateExam(
-                                        examName = "${book.bookTitle} — Ch. ${ch.chapterNumber}",
-                                        category = book.examTarget,
-                                        subject = ch.title,
-                                        questionCount = 10,
-                                        language = selectedLanguage
-                                    )
-                                    isLoading = false
-                                    saveAndOpenPaper(paper, startNow = true)
+                                requireSubscription("${book.bookTitle} Ch. ${ch.chapterNumber}") {
+                                    scope.launch {
+                                        isLoading = true
+                                        loadingMessage = "Building Ch. ${ch.chapterNumber}: ${ch.title}..."
+                                        val paper = api.generateExam(
+                                            examName = "${book.bookTitle} — Ch. ${ch.chapterNumber}",
+                                            category = book.examTarget,
+                                            subject = ch.title,
+                                            questionCount = 10,
+                                            language = selectedLanguage
+                                        )
+                                        isLoading = false
+                                        saveAndOpenPaper(paper, startNow = true)
+                                    }
                                 }
                             }
                         )
@@ -423,7 +544,9 @@ fun MostTestApp() {
                             savedPapers = savedPapers,
                             builtInPapers = builtInPapers,
                             attempts = attempts,
-                            onStartPaper = { paper -> launchCbt(paper) },
+                            onStartPaper = { paper ->
+                                requireSubscription(paper.title) { launchCbt(paper) }
+                            },
                             onViewAnswerKey = { paper -> route = AppRoute.AnswerKey(paper) },
                             onDeletePaper = { id -> savedPapers = storage.deletePaper(id) },
                             onClearHistory = {

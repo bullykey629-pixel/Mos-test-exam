@@ -36,6 +36,7 @@ import com.mosttest.app.data.ActiveSubscription
 import com.mosttest.app.data.ExamLanguage
 import com.mosttest.app.data.ExamPaper
 import com.mosttest.app.data.IndianExamsCatalog
+import com.mosttest.app.data.LiveExamRoom
 import com.mosttest.app.data.LocalFallbackBank
 import com.mosttest.app.data.LocalStorage
 import com.mosttest.app.data.MainNavTab

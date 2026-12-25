@@ -192,12 +192,13 @@ class MostTestApi {
 
     suspend fun startLiveRoom(room: LiveExamRoom, language: ExamLanguage): ExamPaper =
         withContext(Dispatchers.IO) {
+            val liveCount = room.questionCount.coerceAtLeast(100)
             if (!hasRemoteServer() || room.id.startsWith("live-local-")) {
                 return@withContext generateExam(
                     examName = room.examName,
                     category = room.category,
                     subject = room.subject,
-                    questionCount = room.questionCount,
+                    questionCount = liveCount,
                     language = language,
                     marksPerQuestion = room.marksPerQuestion,
                     negativeMarking = room.negativeMarking
@@ -205,7 +206,7 @@ class MostTestApi {
             }
             try {
                 val payload = JSONObject()
-                    .put("questionCount", room.questionCount)
+                    .put("questionCount", liveCount)
                     .put("language", language.apiValue)
                 val req = Request.Builder()
                     .url("$baseUrl/api/live-exams/${room.id}/start")
@@ -218,11 +219,11 @@ class MostTestApi {
                     val paperObj = JSONObject(res.body?.string().orEmpty()).optJSONObject("paper")
                         ?: throw IllegalStateException("Missing paper")
                     val parsed = parsePaper(paperObj)
-                    if (parsed.questions.isNotEmpty()) parsed
-                    else LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
+                    if (parsed.questions.size >= liveCount) parsed
+                    else LocalFallbackBank.generatePaper(room.examName, room.category, liveCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
                 }
             } catch (_: Exception) {
-                LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
+                LocalFallbackBank.generatePaper(room.examName, room.category, liveCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
             }
         }
 
@@ -241,13 +242,15 @@ class MostTestApi {
         marksPerQuestion: Double = 2.0,
         negativeMarking: Double = 0.5
     ): Result<Pair<LiveExamRoom, NotificationLogItem?>> = withContext(Dispatchers.IO) {
+        val safeLiveCount = questionCount.coerceAtLeast(100)
+        val safeDuration = durationMinutes.coerceAtLeast(90)
         val localRoom = LiveExamRoom(
             id = "live-local-${System.currentTimeMillis()}",
             examName = examName,
             category = category.ifBlank { "Custom" },
             subject = subject.ifBlank { "Full Syllabus" },
-            questionCount = questionCount,
-            durationMinutes = durationMinutes,
+            questionCount = safeLiveCount,
+            durationMinutes = safeDuration,
             status = "LIVE",
             startTime = startTime,
             endTime = endTime,
@@ -269,8 +272,8 @@ class MostTestApi {
                 .put("category", category.ifBlank { "Custom" })
                 .put("subject", subject.ifBlank { "Full Syllabus" })
                 .put("language", language.apiValue)
-                .put("questionCount", questionCount)
-                .put("durationMinutes", durationMinutes)
+                .put("questionCount", safeLiveCount)
+                .put("durationMinutes", safeDuration)
                 .put("marksPerQuestion", marksPerQuestion)
                 .put("negativeMarking", negativeMarking)
                 .put("startTime", startTime)
@@ -456,8 +459,8 @@ class MostTestApi {
             examName = obj.optString("examName", "Live Mock Test"),
             category = obj.optString("category", "All Exams"),
             subject = obj.optString("subject", "Full Syllabus"),
-            questionCount = obj.optInt("questionCount", 25),
-            durationMinutes = obj.optInt("durationMinutes", 30),
+            questionCount = obj.optInt("questionCount", 100).coerceAtLeast(100),
+            durationMinutes = obj.optInt("durationMinutes", 90).coerceAtLeast(60),
             status = obj.optString("status", "live").uppercase(),
             startTime = obj.optString("startTime", "09:00"),
             endTime = obj.optString("endTime", "23:00"),

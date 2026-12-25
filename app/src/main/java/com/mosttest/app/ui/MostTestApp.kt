@@ -139,6 +139,7 @@ fun MostTestApp(
     var attempts by remember { mutableStateOf(storage.loadAttempts()) }
 
     var notificationsEnabled by remember { mutableStateOf(storage.loadNotificationsEnabled()) }
+    var notifiedLiveRoomIds by remember { mutableStateOf(storage.loadNotifiedLiveRoomIds()) }
     var hasNotificationPermission by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
     var askedPermissionOnce by remember { mutableStateOf(false) }
     var notificationLog by remember { mutableStateOf<List<NotificationLogItem>>(emptyList()) }
@@ -185,68 +186,53 @@ fun MostTestApp(
         }
     }
 
-    fun checkAndTriggerAlerts(triggerImmediatelyForLiveTab: Boolean = false) {
+    fun checkAndTriggerAlerts() {
         val permGranted = NotificationHelper.hasNotificationPermission(context)
         hasNotificationPermission = permGranted
         if (!notificationsEnabled) return
 
         val ist = NotificationHelper.getIstClockSnapshot()
-        val liveNowRooms = liveRooms.filter {
-            it.computeIstStatus(ist.dayOfWeek, ist.minutesOfDay) == "LIVE"
-        }
 
-        if (triggerImmediatelyForLiveTab && liveNowRooms.isNotEmpty()) {
-            val topRoom = liveNowRooms.first()
-            val openKey = "live-open-${ist.dateKey}-${topRoom.id}"
-            if (firedAlertKeys.add(openKey)) {
-                pushAlert(
-                    idKey = openKey,
-                    title = if (liveNowRooms.size > 1) "${liveNowRooms.size} Live Exams Running Now" else "LIVE NOW: ${topRoom.examName}",
-                    message = "${topRoom.examName} (${topRoom.subject}) · ${topRoom.questionCount} Qs is open now. Tap to join!",
-                    timeWindow = "${topRoom.startTimeLabel}–${topRoom.endTimeLabel} IST",
-                    category = topRoom.category,
-                    roomId = topRoom.id,
-                    kind = "live"
-                )
-            }
-        }
-
-        liveRooms.forEach { room ->
-            val st = room.computeIstStatus(ist.dayOfWeek, ist.minutesOfDay)
-            if (st == "LIVE") {
-                val key = "room-live-${room.id}-${ist.dateKey}"
-                if (firedAlertKeys.add(key)) {
-                    pushAlert(
-                        idKey = key,
-                        title = "LIVE NOW: ${room.examName}",
-                        message = "${room.subject} · ${room.questionCount} Qs (${room.startTimeLabel}–${room.endTimeLabel} IST)",
-                        timeWindow = "LIVE NOW",
-                        category = room.category,
-                        roomId = room.id,
-                        kind = "live"
-                    )
-                }
-            } else if (st == "UPCOMING" && room.daysOfWeek.contains(ist.dayOfWeek)) {
-                val startMin = NotificationHelper.parseHHMMToMinutes(room.startTime)
-                if (startMin != null) {
-                    val gap = startMin - ist.minutesOfDay
-                    if (gap in 1..15) {
-                        val key = "room-soon-${room.id}-${ist.dateKey}"
-                        if (firedAlertKeys.add(key)) {
-                            pushAlert(
-                                idKey = key,
-                                title = "Starting in ${gap}m: ${room.examName}",
-                                message = "${room.subject} begins at ${room.startTimeLabel} IST.",
-                                timeWindow = room.startTimeLabel,
-                                category = room.category,
-                                roomId = room.id,
-                                kind = "live"
-                            )
+        liveRooms
+            .filter { it.id in notifiedLiveRoomIds }
+            .forEach { room ->
+                val st = room.computeIstStatus(ist.dayOfWeek, ist.minutesOfDay)
+                if (st == "LIVE") {
+                    val key = "room-live-${room.id}-${ist.dateKey}"
+                    if (firedAlertKeys.add(key) && !NotificationHelper.hasAlreadyFiredToday(context, key)) {
+                        NotificationHelper.markFiredToday(context, key)
+                        pushAlert(
+                            idKey = key,
+                            title = "LIVE NOW: ${room.examName}",
+                            message = "${room.subject} · ${room.questionCount} Qs (${room.startTimeLabel}–${room.endTimeLabel} IST)",
+                            timeWindow = "LIVE NOW",
+                            category = room.category,
+                            roomId = room.id,
+                            kind = "live"
+                        )
+                    }
+                } else if (st == "UPCOMING" && room.daysOfWeek.contains(ist.dayOfWeek)) {
+                    val startMin = NotificationHelper.parseHHMMToMinutes(room.startTime)
+                    if (startMin != null) {
+                        val gap = startMin - ist.minutesOfDay
+                        if (gap in 1..15) {
+                            val key = "room-soon-${room.id}-${ist.dateKey}"
+                            if (firedAlertKeys.add(key) && !NotificationHelper.hasAlreadyFiredToday(context, key)) {
+                                NotificationHelper.markFiredToday(context, key)
+                                pushAlert(
+                                    idKey = key,
+                                    title = "Starting in ${gap}m: ${room.examName}",
+                                    message = "${room.subject} begins at ${room.startTimeLabel} IST.",
+                                    timeWindow = room.startTimeLabel,
+                                    category = room.category,
+                                    roomId = room.id,
+                                    kind = "live"
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
         schedule.forEach { slot ->
             if (!slot.notifyEnabled) return@forEach
@@ -254,7 +240,8 @@ fun MostTestApp(
             val endMin = NotificationHelper.parseHHMMToMinutes(slot.endTime) ?: (startMin + 60)
             if (ist.minutesOfDay in startMin..endMin) {
                 val key = "slot-live-${slot.id}-${ist.dateKey}"
-                if (firedAlertKeys.add(key)) {
+                if (firedAlertKeys.add(key) && !NotificationHelper.hasAlreadyFiredToday(context, key)) {
+                    NotificationHelper.markFiredToday(context, key)
                     pushAlert(
                         idKey = key,
                         title = "Scheduled Test Live: ${slot.subject}",
@@ -295,12 +282,17 @@ fun MostTestApp(
             val ist = NotificationHelper.getIstClockSnapshot()
             pushAlert(
                 idKey = "alerts-enabled-${System.currentTimeMillis()}",
-                title = "Live Exam Notifications Active",
-                message = "Ab jab bhi koi Live Test ya Daily Slot chalega tab phone par instant notification aayega.",
+                title = "Selective Exam Alerts Ready",
+                message = if (notifiedLiveRoomIds.isEmpty()) {
+                    "Jis bhi exam ka Bell ON karenge, sirf usi exam ka phone notification aayega."
+                } else {
+                    "Ab sirf aapke ${notifiedLiveRoomIds.size} Bell ON kiye exams ke notifications aayenge."
+                },
                 timeWindow = "${ist.hhmm24} IST",
-                category = "Notifications ON"
+                category = "Notifications ON",
+                showSystem = false
             )
-            checkAndTriggerAlerts(triggerImmediatelyForLiveTab = true)
+            checkAndTriggerAlerts()
         } else {
             notificationsEnabled = false
             storage.saveNotificationsEnabled(false)
@@ -334,12 +326,82 @@ fun MostTestApp(
             val ist = NotificationHelper.getIstClockSnapshot()
             pushAlert(
                 idKey = "alerts-enabled-${System.currentTimeMillis()}",
-                title = "Live Exam Notifications Active",
-                message = "Live section chalte hi & scheduled exams start hote hi alerts milenge.",
+                title = "Selective Exam Alerts Ready",
+                message = if (notifiedLiveRoomIds.isEmpty()) {
+                    "Jis exam ka Bell ON karenge, sirf usi exam ka notification aayega."
+                } else {
+                    "Sirf ${notifiedLiveRoomIds.size} Bell ON kiye exams ka notification milega."
+                },
                 timeWindow = "${ist.hhmm24} IST",
-                category = "Notifications ON"
+                category = "Notifications ON",
+                showSystem = false
             )
-            checkAndTriggerAlerts(triggerImmediatelyForLiveTab = true)
+            checkAndTriggerAlerts()
+        }
+    }
+
+    fun toggleRoomNotify(room: LiveExamRoom) {
+        val currentlyOn = room.id in notifiedLiveRoomIds
+        if (currentlyOn) {
+            val next = notifiedLiveRoomIds - room.id
+            notifiedLiveRoomIds = next
+            storage.saveNotifiedLiveRoomIds(next)
+            firedAlertKeys.removeAll { it.contains(room.id) }
+            NotificationHelper.clearFiredAlertForRoom(context, room.id)
+            val ist = NotificationHelper.getIstClockSnapshot()
+            pushAlert(
+                idKey = "bell-off-${room.id}-${System.currentTimeMillis()}",
+                title = "Alert OFF: ${room.examName}",
+                message = "Ab is exam ka notification nahi aayega.",
+                timeWindow = "${ist.hhmm24} IST",
+                category = room.category,
+                roomId = room.id,
+                showSystem = false
+            )
+            return
+        }
+
+        val next = notifiedLiveRoomIds + room.id
+        notifiedLiveRoomIds = next
+        storage.saveNotifiedLiveRoomIds(next)
+
+        NotificationHelper.ensureChannel(context)
+        val grantedNow = NotificationHelper.hasNotificationPermission(context)
+        hasNotificationPermission = grantedNow
+        notificationsEnabled = true
+        storage.saveNotificationsEnabled(true)
+
+        if (!grantedNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askedPermissionOnce = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+
+        val ist = NotificationHelper.getIstClockSnapshot()
+        val statusNow = room.computeIstStatus(ist.dayOfWeek, ist.minutesOfDay)
+        if (statusNow == "LIVE") {
+            val key = "room-live-${room.id}-${ist.dateKey}"
+            firedAlertKeys.add(key)
+            NotificationHelper.markFiredToday(context, key)
+            pushAlert(
+                idKey = key,
+                title = "LIVE NOW: ${room.examName}",
+                message = "${room.subject} · ${room.questionCount} Qs (${room.startTimeLabel}–${room.endTimeLabel} IST)",
+                timeWindow = "LIVE NOW",
+                category = room.category,
+                roomId = room.id,
+                kind = "live"
+            )
+        } else {
+            pushAlert(
+                idKey = "bell-on-${room.id}-${System.currentTimeMillis()}",
+                title = "Alert ON: ${room.examName}",
+                message = "Jaise hi ${room.examName} (${room.startTimeLabel} IST) live shuru hoga, turant notification aa jayega.",
+                timeWindow = "${room.startTimeLabel} IST",
+                category = room.category,
+                roomId = room.id,
+                kind = "live"
+            )
         }
     }
 
@@ -354,18 +416,34 @@ fun MostTestApp(
         notificationsEnabled = true
         storage.saveNotificationsEnabled(true)
         val ist = NotificationHelper.getIstClockSnapshot()
-        val sampleRoom = liveRooms.firstOrNull {
-            it.computeIstStatus(ist.dayOfWeek, ist.minutesOfDay) == "LIVE"
-        } ?: liveRooms.firstOrNull()
-        pushAlert(
-            idKey = "test-alert-${System.currentTimeMillis()}",
-            title = sampleRoom?.let { "LIVE NOW: ${it.examName}" } ?: "Mock Test Live Alert Working",
-            message = sampleRoom?.let { "${it.subject} · ${it.questionCount} Qs is open now. Tap to attempt!" }
-                ?: "Phone notifications & Live section alerts perfectly active hain!",
-            timeWindow = "${ist.hhmm24} IST",
-            category = sampleRoom?.category ?: "Live Alert",
-            roomId = sampleRoom?.id
-        )
+        val optedRoom = liveRooms.firstOrNull { it.id in notifiedLiveRoomIds }
+        val optedSlot = schedule.firstOrNull { it.notifyEnabled }
+        when {
+            optedRoom != null -> pushAlert(
+                idKey = "test-alert-${System.currentTimeMillis()}",
+                title = "Selected Exam Alert: ${optedRoom.examName}",
+                message = "${optedRoom.subject} · ${optedRoom.questionCount} Qs (${optedRoom.startTimeLabel}–${optedRoom.endTimeLabel} IST) — is exam ka Bell ON hai.",
+                timeWindow = "${optedRoom.startTimeLabel} IST",
+                category = optedRoom.category,
+                roomId = optedRoom.id
+            )
+            optedSlot != null -> pushAlert(
+                idKey = "test-alert-${System.currentTimeMillis()}",
+                title = "Selected Timetable Alert: ${optedSlot.subject}",
+                message = "${optedSlot.examName} (${optedSlot.startTime}–${optedSlot.endTime} IST) ke alerts ON hain.",
+                timeWindow = optedSlot.startTime,
+                category = "Daily Timetable",
+                kind = "schedule"
+            )
+            else -> pushAlert(
+                idKey = "test-alert-none-${System.currentTimeMillis()}",
+                title = "Koi Exam Alert Selected Nahi Hai",
+                message = "Live section ya Daily Timetable me jis exam ka notification chahiye uska Bell ON karein.",
+                timeWindow = "${ist.hhmm24} IST",
+                category = "Selective Alerts",
+                showSystem = false
+            )
+        }
     }
 
     LaunchedEffect(activeBannerNotif?.id) {
@@ -424,7 +502,17 @@ fun MostTestApp(
             },
             onNotification = { notif ->
                 mainHandler.post {
-                    if (notificationsEnabled) {
+                    val allowed = notificationsEnabled && (
+                        notif.kind == "schedule" ||
+                            (notif.roomId != null && notif.roomId in notifiedLiveRoomIds)
+                        )
+                    if (allowed) {
+                        val ist = NotificationHelper.getIstClockSnapshot()
+                        if (!notif.roomId.isNullOrBlank()) {
+                            val key = "room-live-${notif.roomId}-${ist.dateKey}"
+                            firedAlertKeys.add(key)
+                            NotificationHelper.markFiredToday(context, key)
+                        }
                         pushAlert(
                             idKey = notif.id,
                             title = notif.title,
@@ -448,7 +536,17 @@ fun MostTestApp(
         }
     }
 
-    LaunchedEffect(signedInUser != null, activeTab, notificationsEnabled, liveRooms, schedule) {
+    LaunchedEffect(notificationsEnabled, hasNotificationPermission, liveRooms, notifiedLiveRoomIds, schedule) {
+        NotificationHelper.syncExamAlarms(
+            context = context,
+            notificationsEnabled = notificationsEnabled,
+            liveRooms = liveRooms,
+            notifiedRoomIds = notifiedLiveRoomIds,
+            scheduleSlots = schedule
+        )
+    }
+
+    LaunchedEffect(signedInUser != null, activeTab, notificationsEnabled, notifiedLiveRoomIds, liveRooms, schedule) {
         if (signedInUser == null) return@LaunchedEffect
         val permNow = NotificationHelper.hasNotificationPermission(context)
         hasNotificationPermission = permNow
@@ -456,10 +554,10 @@ fun MostTestApp(
             askedPermissionOnce = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        checkAndTriggerAlerts(triggerImmediatelyForLiveTab = (activeTab == MainNavTab.LIVE))
+        checkAndTriggerAlerts()
         while (true) {
-            delay(15_000L)
-            checkAndTriggerAlerts(triggerImmediatelyForLiveTab = false)
+            delay(5_000L)
+            checkAndTriggerAlerts()
         }
     }
 
@@ -971,7 +1069,8 @@ fun MostTestApp(
                             isLiveConnected = isLiveConnected,
                             notificationsEnabled = notificationsEnabled,
                             hasNotificationPermission = hasNotificationPermission,
-                            questionCount = selectedCount,
+                            notifiedRoomIds = notifiedLiveRoomIds,
+                            questionCount = 100,
                             onToggleNotifications = {
                                 enableOrToggleAlerts(!(notificationsEnabled && hasNotificationPermission))
                             },
@@ -999,8 +1098,9 @@ fun MostTestApp(
                             onLaunchExamAsLive = { examName, category, subject, marksPerQuestion, negativeMarking ->
                                 requireSubscription(examName) {
                                     scope.launch {
+                                        val liveQCount = 100
                                         isLoading = true
-                                        loadingMessage = "Starting Live Test: $examName ($selectedCount Q)..."
+                                        loadingMessage = "Starting Live Test: $examName ($liveQCount Q)..."
                                         val ist = NotificationHelper.getIstClockSnapshot()
                                         val endTime = NotificationHelper.addMinutesHHMM(ist.minutesOfDay, 120)
                                         val created = api.createAndBroadcastLiveRoom(
@@ -1008,8 +1108,8 @@ fun MostTestApp(
                                             category = category,
                                             subject = subject,
                                             language = selectedLanguage,
-                                            questionCount = selectedCount,
-                                            durationMinutes = selectedCount.coerceAtLeast(10),
+                                            questionCount = liveQCount,
+                                            durationMinutes = 90,
                                             marksPerQuestion = marksPerQuestion,
                                             negativeMarking = negativeMarking,
                                             startTime = ist.hhmm24,
@@ -1029,7 +1129,7 @@ fun MostTestApp(
                                                 examName = examName,
                                                 category = category,
                                                 subject = subject,
-                                                questionCount = selectedCount,
+                                                questionCount = liveQCount,
                                                 language = selectedLanguage,
                                                 marksPerQuestion = marksPerQuestion,
                                                 negativeMarking = negativeMarking
@@ -1042,15 +1142,17 @@ fun MostTestApp(
                             },
                             onScheduleNewLiveRoom = { examName, category, subject, qCount, durMin, startTime, endTime, strictTimetable ->
                                 scope.launch {
+                                    val liveQCount = qCount.coerceAtLeast(100)
+                                    val liveDuration = durMin.coerceAtLeast(90)
                                     isLoading = true
-                                    loadingMessage = "Publishing Live Exam: $examName..."
+                                    loadingMessage = "Publishing Live Exam ($liveQCount Q): $examName..."
                                     val created = api.createAndBroadcastLiveRoom(
                                         examName = examName,
                                         category = category,
                                         subject = subject,
                                         language = selectedLanguage,
-                                        questionCount = qCount,
-                                        durationMinutes = durMin,
+                                        questionCount = liveQCount,
+                                        durationMinutes = liveDuration,
                                         startTime = startTime,
                                         endTime = endTime,
                                         daysOfWeek = listOf(0, 1, 2, 3, 4, 5, 6),
@@ -1060,6 +1162,9 @@ fun MostTestApp(
                                     isLoading = false
                                     created.onSuccess { (room, notif) ->
                                         liveRooms = listOf(room) + liveRooms.filterNot { it.id == room.id }
+                                        val nextIds = notifiedLiveRoomIds + room.id
+                                        notifiedLiveRoomIds = nextIds
+                                        storage.saveNotifiedLiveRoomIds(nextIds)
                                         if (notif != null && notificationsEnabled) {
                                             pushAlert(
                                                 idKey = notif.id,
@@ -1090,32 +1195,8 @@ fun MostTestApp(
                                     }
                                 }
                             },
-                            onNotifyRoom = { roomId ->
-                                scope.launch {
-                                    val res = api.broadcastLiveRoomAlert(roomId)
-                                    res.onSuccess { notif ->
-                                        pushAlert(
-                                            idKey = "notify-${notif.id}",
-                                            title = notif.title,
-                                            message = notif.message,
-                                            timeWindow = notif.timeWindow,
-                                            category = notif.category,
-                                            roomId = notif.roomId ?: roomId
-                                        )
-                                    }.onFailure {
-                                        val target = liveRooms.firstOrNull { it.id == roomId }
-                                        if (target != null) {
-                                            pushAlert(
-                                                idKey = "local-notify-$roomId-${System.currentTimeMillis()}",
-                                                title = "LIVE NOW: ${target.examName}",
-                                                message = "${target.subject} · ${target.questionCount} Qs (${target.startTimeLabel}–${target.endTimeLabel} IST)",
-                                                timeWindow = "${target.startTimeLabel} IST",
-                                                category = target.category,
-                                                roomId = roomId
-                                            )
-                                        }
-                                    }
-                                }
+                            onToggleRoomNotify = { room ->
+                                toggleRoomNotify(room)
                             }
                         )
 

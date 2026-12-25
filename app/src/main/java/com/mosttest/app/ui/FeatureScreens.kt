@@ -104,6 +104,7 @@ fun LiveArenaScreen(
     isLiveConnected: Boolean,
     notificationsEnabled: Boolean,
     hasNotificationPermission: Boolean,
+    notifiedRoomIds: Set<String>,
     questionCount: Int,
     onToggleNotifications: () -> Unit,
     onRefresh: () -> Unit,
@@ -132,7 +133,7 @@ fun LiveArenaScreen(
         daysOfWeek: List<Int>,
         strictTimetable: Boolean
     ) -> Unit,
-    onNotifyRoom: (String) -> Unit
+    onToggleRoomNotify: (LiveExamRoom) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -242,7 +243,7 @@ fun LiveArenaScreen(
         var newName by remember { mutableStateOf(searchQuery.trim()) }
         var newCat by remember { mutableStateOf("SSC") }
         var newSubject by remember { mutableStateOf("Full Syllabus") }
-        var newQCount by remember { mutableIntStateOf(questionCount) }
+        val newQCount = 100
         var newStart by remember { mutableStateOf(istSnapshot.hhmm24) }
         var newEnd by remember { mutableStateOf(NotificationHelper.addMinutesHHMM(istSnapshot.minutesOfDay, 120)) }
         var newStrict by remember { mutableStateOf(true) }
@@ -268,6 +269,19 @@ fun LiveArenaScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Surface(
+                        color = BrandBlueTint,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Live Standard: 100 Questions · 90 Minutes (Minimum 100 Qs)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandBlue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(categories.filter { it != "All" }) { cat ->
                             FilterChip(
@@ -302,13 +316,13 @@ fun LiveArenaScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val clean = newName.trim().ifBlank { "All-India Live Mock Test" }
+                        val clean = newName.trim().ifBlank { "All-India 100-Q Live Mock Test" }
                         onScheduleNewLiveRoom(
                             clean,
                             newCat,
                             newSubject.trim().ifBlank { "Full Syllabus" },
                             newQCount,
-                            (newQCount * 1.2).toInt().coerceAtLeast(15),
+                            90,
                             newStart.trim().ifBlank { istSnapshot.hhmm24 },
                             newEnd.trim().ifBlank { NotificationHelper.addMinutesHHMM(istSnapshot.minutesOfDay, 120) },
                             newStrict
@@ -316,7 +330,7 @@ fun LiveArenaScreen(
                         showCreateDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-                ) { Text("Launch & Notify") }
+                ) { Text("Add & Bell ON") }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
@@ -516,6 +530,15 @@ fun LiveArenaScreen(
                             Text("${istSnapshot.clock12} IST", fontSize = 11.sp, color = Color(0xFFCBD5E1))
                         }
                     }
+                    Text(
+                        text = if (notifiedRoomIds.isEmpty()) {
+                            "Jis exam ka notification chahiye us par Bell ON karein."
+                        } else {
+                            "${notifiedRoomIds.size} exam Bell ON · Sirf select kiye exams ka notification aayega."
+                        },
+                        fontSize = 11.sp,
+                        color = Color(0xFF93C5FD)
+                    )
 
                     // Search Bar right inside Live Section to search & start Live Test for ANY exam!
                     Surface(
@@ -692,7 +715,7 @@ fun LiveArenaScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Launch Live Test: \"${searchQuery.trim()}\"", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
-                                    Text("${questionCount}Q CBT · Broadcasts & unlocks immediately", fontSize = 11.sp, color = TextSecondary)
+                                    Text("${questionCount.coerceAtLeast(100)}Q CBT · Full 100-question Live Rank Test", fontSize = 11.sp, color = TextSecondary)
                                 }
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = BrandBlue)
                             }
@@ -847,14 +870,34 @@ fun LiveArenaScreen(
                         ) {
                             Icon(Icons.Rounded.EditCalendar, contentDescription = "Set Time", tint = TextSecondary, modifier = Modifier.size(18.dp))
                         }
-                        IconButton(
-                            onClick = { onNotifyRoom(room.id) },
+                        val isBellOn = notifiedRoomIds.contains(room.id)
+                        Surface(
+                            color = if (isBellOn) BrandEmeraldSoft else SurfaceBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (isBellOn) BrandEmeraldBorder else BorderSoft),
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(BrandBlueTint)
+                                .height(38.dp)
+                                .clickable { onToggleRoomNotify(room) }
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = "Notify", tint = BrandBlue, modifier = Modifier.size(18.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isBellOn) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                                    contentDescription = if (isBellOn) "Alert ON" else "Notify Me",
+                                    tint = if (isBellOn) BrandEmerald else TextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isBellOn) "Alert ON" else "Notify",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isBellOn) BrandEmerald else TextMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { leaderboardRoom = room },

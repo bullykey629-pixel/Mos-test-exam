@@ -26,13 +26,14 @@ interface LiveExamArenaProps {
   candidateName: string;
   browserPermission: NotificationPermission | "unsupported";
   notificationsEnabled: boolean;
+  notifiedRoomIds: string[];
   joiningRoomId: string | null;
   liveError: string | null;
   onChangeCandidateName: (name: string) => void;
   onEnableNotifications: () => Promise<void>;
   onAppInstalled: () => void;
   onJoinLiveExam: (room: LiveExamRoom) => Promise<void>;
-  onBroadcastAlert: (roomId: string) => Promise<void>;
+  onToggleRoomNotify: (room: LiveExamRoom) => void;
   onCreateLiveExam: (payload: {
     examName: string;
     category: string;
@@ -216,13 +217,14 @@ export function LiveExamArena({
   candidateName,
   browserPermission,
   notificationsEnabled,
+  notifiedRoomIds,
   joiningRoomId,
   liveError,
   onChangeCandidateName,
   onEnableNotifications,
   onAppInstalled,
   onJoinLiveExam,
-  onBroadcastAlert,
+  onToggleRoomNotify,
   onCreateLiveExam,
   onUpdateTimetable,
 }: LiveExamArenaProps) {
@@ -231,7 +233,6 @@ export function LiveExamArena({
   const [selectedLeaderboardRoomId, setSelectedLeaderboardRoomId] = useState<string>(
     rooms[0]?.id ?? "live-ssc-cgl"
   );
-  const [notifyingRoomId, setNotifyingRoomId] = useState<string | null>(null);
   const [showBroadcastForm, setShowBroadcastForm] = useState(false);
 
   // Live IST clock ticking every second
@@ -248,8 +249,8 @@ export function LiveExamArena({
   const [newCategory, setNewCategory] = useState("SSC");
   const [newSubject, setNewSubject] = useState("Full Syllabus");
   const [newLanguage, setNewLanguage] = useState<"english" | "hindi" | "bilingual">("bilingual");
-  const [newQCount, setNewQCount] = useState(10);
-  const [newDuration, setNewDuration] = useState(15);
+  const [newQCount, setNewQCount] = useState(100);
+  const [newDuration, setNewDuration] = useState(90);
   const [newStartTime, setNewStartTime] = useState(() => getISTNowInfo(new Date()).hhmm24);
   const [newEndTime, setNewEndTime] = useState(() =>
     addMinutesToHHMM(getISTNowInfo(new Date()).minutes, 120)
@@ -348,16 +349,6 @@ export function LiveExamArena({
     }
   };
 
-  const handleNotifyRoom = async (roomId: string) => {
-    if (notifyingRoomId) return;
-    setNotifyingRoomId(roomId);
-    try {
-      await onBroadcastAlert(roomId);
-    } finally {
-      setNotifyingRoomId(null);
-    }
-  };
-
   const handleLaunchBroadcast = async (e: FormEvent) => {
     e.preventDefault();
     if (!newExamName.trim() || isLaunching) return;
@@ -368,8 +359,8 @@ export function LiveExamArena({
         category: newCategory,
         subject: newSubject.trim() || "Full Syllabus",
         language: newLanguage,
-        questionCount: newQCount,
-        durationMinutes: newDuration,
+        questionCount: Math.max(100, newQCount),
+        durationMinutes: Math.max(60, newDuration),
         marksPerQuestion: 2,
         negativeMarking: 0.5,
         startTime: newStartTime,
@@ -464,9 +455,11 @@ export function LiveExamArena({
           <div className="hidden sm:block h-9 w-px bg-slate-200" aria-hidden="true" />
 
           <div className="text-xs text-slate-600 space-y-0.5">
-            <p className="font-semibold text-slate-900">Timetable Auto-Lock Active</p>
+            <p className="font-semibold text-slate-900">
+              Selective Exam Alerts ({notifiedRoomIds.length} Exam Bell ON)
+            </p>
             <p>
-              Tests unlock automatically at the start time and lock after the end time.
+              Sirf unhi Live Tests ka notification aayega jinka Bell aapne ON kiya hai.
             </p>
           </div>
         </div>
@@ -594,20 +587,14 @@ export function LiveExamArena({
                   }}
                   className="px-2 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg"
                 >
-                  <option value={5}>5 Qs</option>
-                  <option value={10}>10 Qs</option>
-                  <option value={15}>15 Qs</option>
-                  <option value={20}>20 Qs</option>
-                  <option value={25}>25 Qs</option>
-                  <option value={50}>50 Qs</option>
-                  <option value={100}>100 Qs</option>
+                  <option value={100}>100 Qs (Minimum 100)</option>
                 </select>
                 <input
                   type="number"
-                  min={5}
+                  min={60}
                   max={180}
                   value={newDuration}
-                  onChange={(e) => setNewDuration(Number(e.target.value))}
+                  onChange={(e) => setNewDuration(Math.max(60, Number(e.target.value) || 90))}
                   aria-label="Duration in minutes"
                   className="px-2 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg"
                 />
@@ -689,7 +676,7 @@ export function LiveExamArena({
               ) : (
                 <>
                   <Send className="w-3.5 h-3.5" />
-                  Add to Timetable & Notify All
+                  Add to Timetable & Enable My Bell
                 </>
               )}
             </button>
@@ -786,7 +773,6 @@ export function LiveExamArena({
             <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
               {filteredRooms.map((room) => {
                 const isJoining = joiningRoomId === room.id;
-                const isNotifying = notifyingRoomId === room.id;
                 const isSelectedBoard = activeLeaderboardRoom?.id === room.id;
                 const isLive = room.liveStatus === "live";
                 const isUpcoming = room.liveStatus === "upcoming";
@@ -904,20 +890,33 @@ export function LiveExamArena({
                           Set Time
                         </button>
 
-                        <button
-                          type="button"
-                          disabled={isNotifying}
-                          onClick={() => handleNotifyRoom(room.id)}
-                          title="Send Live Exam Reminder to all connected students"
-                          aria-label={`Notify all students for ${room.examName}`}
-                          className="p-2 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shrink-0 cursor-pointer"
-                        >
-                          {isNotifying ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Bell className="w-4 h-4 text-[#1D4ED8]" />
-                          )}
-                        </button>
+                        {(() => {
+                          const isRoomNotifyOn = notifiedRoomIds.includes(room.id);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onToggleRoomNotify(room)}
+                              title={
+                                isRoomNotifyOn
+                                  ? "Is exam ka notification ON hai (tap to turn OFF)"
+                                  : "Is exam ka notification ON karein"
+                              }
+                              aria-label={`Toggle notification for ${room.examName}`}
+                              className={`inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer ${
+                                isRoomNotifyOn
+                                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                                  : "bg-white hover:bg-slate-50 border-slate-200 text-slate-500"
+                              }`}
+                            >
+                              <Bell
+                                className={`w-3.5 h-3.5 ${
+                                  isRoomNotifyOn ? "text-emerald-600 fill-emerald-600" : "text-slate-400"
+                                }`}
+                              />
+                              <span>{isRoomNotifyOn ? "Alert ON" : "Notify Me"}</span>
+                            </button>
+                          );
+                        })()}
 
                         <button
                           type="button"

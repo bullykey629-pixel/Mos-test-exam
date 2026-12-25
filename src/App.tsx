@@ -15,16 +15,19 @@ import { GoogleSignInPage } from "./components/GoogleSignInPage";
 import {
   formatTime12h,
   getCurrentMinutesOfDay,
+  getISTClockParts,
   getTodayDateKey,
   loadBookPlans,
   loadDailySchedule,
   loadNotificationLog,
   loadNotificationSettings,
+  loadNotifiedLiveRoomIds,
   playReminderChime,
   saveBookPlans,
   saveDailySchedule,
   saveNotificationLog,
   saveNotificationSettings,
+  saveNotifiedLiveRoomIds,
   timeToMinutes,
 } from "./data/bookSchedules";
 import { BUILT_IN_PAPERS } from "./data/examPresets";
@@ -89,7 +92,11 @@ export default function App() {
     loadNotificationSettings()
   );
   const [notifLog, setNotifLog] = useState<NotificationLogItem[]>(() => loadNotificationLog());
+  const [notifiedLiveRoomIds, setNotifiedLiveRoomIds] = useState<string[]>(() =>
+    loadNotifiedLiveRoomIds()
+  );
   const [nowMinutes, setNowMinutes] = useState<number>(() => getCurrentMinutesOfDay());
+  const [istNow, setIstNow] = useState(() => getISTClockParts());
   const [activeToast, setActiveToast] = useState<NotificationLogItem | null>(null);
   const [candidateName, setCandidateName] = useState<string>(() => loadCandidateName());
 
@@ -196,6 +203,10 @@ export default function App() {
   }, [notifLog]);
 
   useEffect(() => {
+    saveNotifiedLiveRoomIds(notifiedLiveRoomIds);
+  }, [notifiedLiveRoomIds]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(CANDIDATE_NAME_KEY, candidateName);
     } catch {
@@ -203,11 +214,12 @@ export default function App() {
     }
   }, [candidateName]);
 
-  // Live clock tick every 15 seconds
+  // Live clock tick every 5 seconds for prompt IST live exam notifications
   useEffect(() => {
     const id = window.setInterval(() => {
       setNowMinutes(getCurrentMinutesOfDay());
-    }, 15000);
+      setIstNow(getISTClockParts());
+    }, 5000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -243,7 +255,7 @@ export default function App() {
                   body: `${entry.timeWindow} · ${entry.subject}\n${entry.message}`,
                   icon: "/pwa-192x192.png",
                   badge: "/pwa-192x192.png",
-                  tag: entry.slotId,
+                  tag: entry.id,
                 })
               )
               .catch(() => {
@@ -267,9 +279,15 @@ export default function App() {
   );
 
   // Real-time Server-Authoritative Live Exams WebSocket Hook
+  // Only notify for Live Exam rooms where the user has explicitly turned ON the Bell notification!
   const handleIncomingLiveBroadcast = useCallback(
     (alert: IncomingLiveAlert) => {
-      if (!notifSettings.enabled) return;
+      if (!notifSettings.enabled || !alert.roomId) return;
+      const isOptedIn = notifiedLiveRoomIds.includes(alert.roomId);
+      if (!isOptedIn) return;
+      const currentIst = getISTClockParts();
+      const dedupKey = `${currentIst.dateKey}:live:${alert.roomId}:live`;
+      firedAlertKeysRef.current.add(dedupKey);
       pushNotification(
         {
           slotId: `live-room:${alert.roomId}`,
@@ -282,7 +300,7 @@ export default function App() {
         true
       );
     },
-    [notifSettings.enabled, pushNotification]
+    [notifSettings.enabled, notifiedLiveRoomIds, pushNotification]
   );
 
   const {
@@ -329,6 +347,71 @@ export default function App() {
       );
     }
   }, [books]);
+
+  // Live Exam Per-Room Notification Engine (IST Clock — ONLY fires for opted-in Live rooms!)
+  useEffect(() => {
+    if (!notifSettings.enabled || notifiedLiveRoomIds.length === 0) return;
+    const { dateKey, dayOfWeek, minutes } = istNow;
+
+    liveRooms.forEach((room) => {
+      if (!notifiedLiveRoomIds.includes(room.id)) return;
+      const days = room.daysOfWeek?.length ? room.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+      const strict = room.strictTimetable !== false;
+      if (strict && !days.includes(dayOfWeek)) return;
+
+      const startMin = timeToMinutes(room.startTime);
+      const endMin = timeToMinutes(room.endTime);
+      const minsUntilStart = startMin - minutes;
+      const isLiveNow =
+        !strict ||
+        (endMin > startMin
+          ? minutes >= startMin && minutes < endMin
+          : endMin < startMin
+            ? minutes >= startMin || minutes < endMin
+            : true);
+
+      if (isLiveNow) {
+        const key = `${dateKey}:live:${room.id}:live`;
+        if (!firedAlertKeysRef.current.has(key)) {
+          firedAlertKeysRef.current.add(key);
+          pushNotification(
+            {
+              slotId: `live-room:${room.id}`,
+              title: `Live Exam Open: ${room.examName}`,
+              message: `${room.subject} (${room.questionCount} Qs · ${room.startTimeLabel} – ${room.endTimeLabel} IST) abhi LIVE shuru ho gaya hai!`,
+              timeWindow: `${room.startTimeLabel} – ${room.endTimeLabel}`,
+              subject: room.category,
+              kind: "live",
+            },
+            true
+          );
+        }
+      } else if (minsUntilStart > 0 && minsUntilStart <= notifSettings.remindBeforeMinutes) {
+        const key = `${dateKey}:live:${room.id}:upcoming`;
+        if (!firedAlertKeysRef.current.has(key)) {
+          firedAlertKeysRef.current.add(key);
+          pushNotification(
+            {
+              slotId: `live-room:${room.id}`,
+              title: `Live Exam in ${minsUntilStart} min: ${room.examName}`,
+              message: `${room.subject} (${room.questionCount} Qs) ${room.startTimeLabel} IST par shuru hoga.`,
+              timeWindow: `${room.startTimeLabel} – ${room.endTimeLabel}`,
+              subject: room.category,
+              kind: "upcoming",
+            },
+            true
+          );
+        }
+      }
+    });
+  }, [
+    istNow,
+    liveRooms,
+    notifSettings.enabled,
+    notifSettings.remindBeforeMinutes,
+    notifiedLiveRoomIds,
+    pushNotification,
+  ]);
 
   // Scheduled Test Timeline Notification Engine
   useEffect(() => {
@@ -665,23 +748,6 @@ export default function App() {
     });
   };
 
-  const handleBroadcastLiveAlert = async (roomId: string) => {
-    setLiveError(null);
-    try {
-      await fetchApiJson<{ error?: string }>(
-        `/api/live-exams/${roomId}/notify`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        },
-        15_000
-      );
-    } catch (err) {
-      setLiveError(err instanceof Error ? err.message : "Failed to notify users.");
-    }
-  };
-
   const handleCreateLiveExam = async (payload: {
     examName: string;
     category: string;
@@ -699,7 +765,7 @@ export default function App() {
   }) => {
     setLiveError(null);
     try {
-      await fetchApiJson<{ error?: string }>(
+      const created = await fetchApiJson<{ room?: LiveExamRoom; error?: string }>(
         "/api/live-exams/broadcast",
         {
           method: "POST",
@@ -708,9 +774,78 @@ export default function App() {
         },
         15_000
       );
+      if (created?.room?.id) {
+        const createdRoomId = created.room.id;
+        setNotifiedLiveRoomIds((prev) =>
+          prev.includes(createdRoomId) ? prev : [...prev, createdRoomId]
+        );
+      }
     } catch (err) {
       setLiveError(err instanceof Error ? err.message : "Could not broadcast live exam.");
     }
+  };
+
+  const handleToggleRoomNotify = (room: LiveExamRoom) => {
+    const isCurrentlyOn = notifiedLiveRoomIds.includes(room.id);
+    if (isCurrentlyOn) {
+      setNotifiedLiveRoomIds((prev) => prev.filter((id) => id !== room.id));
+      for (const key of Array.from(firedAlertKeysRef.current)) {
+        if (key.includes(`:live:${room.id}:`)) {
+          firedAlertKeysRef.current.delete(key);
+        }
+      }
+      return;
+    }
+
+    void handleRequestBrowserPermission();
+    setNotifSettings((prev) => ({
+      ...prev,
+      enabled: true,
+      browserAlertsEnabled: true,
+    }));
+
+    const currentIst = getISTClockParts();
+    const days = room.daysOfWeek?.length ? room.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+    const strict = room.strictTimetable !== false;
+    const startMin = timeToMinutes(room.startTime);
+    const endMin = timeToMinutes(room.endTime);
+    const isLiveNow =
+      !strict ||
+      (days.includes(currentIst.dayOfWeek) &&
+        (endMin > startMin
+          ? currentIst.minutes >= startMin && currentIst.minutes < endMin
+          : endMin < startMin
+            ? currentIst.minutes >= startMin || currentIst.minutes < endMin
+            : true));
+
+    if (isLiveNow) {
+      firedAlertKeysRef.current.add(`${currentIst.dateKey}:live:${room.id}:live`);
+      pushNotification(
+        {
+          slotId: `live-room:${room.id}`,
+          title: `Live Exam Open: ${room.examName}`,
+          message: `${room.subject} (${room.questionCount} Qs · ${room.startTimeLabel} – ${room.endTimeLabel} IST) abhi LIVE chal raha hai!`,
+          timeWindow: `${room.startTimeLabel} – ${room.endTimeLabel}`,
+          subject: room.category,
+          kind: "live",
+        },
+        true
+      );
+    } else {
+      pushNotification(
+        {
+          slotId: `live-room:${room.id}`,
+          title: `Alert ON: ${room.examName}`,
+          message: `Jaise hi ${room.examName} (${room.startTimeLabel} IST) live shuru hoga, turant notification aa jayega.`,
+          timeWindow: `${room.startTimeLabel} – ${room.endTimeLabel}`,
+          subject: room.category,
+          kind: "live",
+        },
+        true
+      );
+    }
+
+    setNotifiedLiveRoomIds((prev) => (prev.includes(room.id) ? prev : [...prev, room.id]));
   };
 
   const handleUpdateLiveTimetable = async (
@@ -813,38 +948,51 @@ export default function App() {
   // Triggered immediately when a user downloads/installs the PWA app
   const handleAppInstalled = useCallback(() => {
     void handleRequestBrowserPermission();
-    const featured = liveRooms[0];
+    const optedIn = liveRooms.find((r) => notifiedLiveRoomIds.includes(r.id));
     pushNotification(
       {
-        slotId: featured ? `live-room:${featured.id}` : "installed-welcome",
-        title: "Mock Test Installed — Live Exams Ready!",
-        message: featured
-          ? `${liveRooms.length} All-Exam Live Tests abhi chal rahe hain (${featured.examName} sahit). Live test dene ke liye abhi join karein!`
-          : "Live Exam Notifications ON hain — har naye live exam ka alert turant milega.",
-        timeWindow: featured
-          ? `${featured.startTimeLabel} – ${featured.endTimeLabel}`
-          : "Live Alerts Active",
-        subject: featured?.category ?? "All Exams",
+        slotId: optedIn ? `live-room:${optedIn.id}` : "installed-welcome",
+        title: optedIn ? `Alert Ready: ${optedIn.examName}` : "Mock Test Installed!",
+        message: optedIn
+          ? `${optedIn.examName} (${optedIn.startTimeLabel} – ${optedIn.endTimeLabel} IST) ke alerts ON hain.`
+          : "Jis bhi exam ka notification chahiye uspar Alert Bell ON karein — sirf usi exam ka notification milega.",
+        timeWindow: optedIn
+          ? `${optedIn.startTimeLabel} – ${optedIn.endTimeLabel}`
+          : "Live Alerts Ready",
+        subject: optedIn?.category ?? "Live Exam",
         kind: "live",
       },
       true
     );
-  }, [handleRequestBrowserPermission, liveRooms, pushNotification]);
+  }, [handleRequestBrowserPermission, liveRooms, notifiedLiveRoomIds, pushNotification]);
 
   const handleSendTestNotification = () => {
-    const sorted = [...schedule].sort(
-      (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
-    );
+    const sorted = [...schedule]
+      .filter((s) => s.notifyEnabled)
+      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
     const nextSlot =
       sorted.find((s) => timeToMinutes(s.endTime) >= nowMinutes) ?? sorted[0];
+
+    const optedLive = liveRooms.find((r) => notifiedLiveRoomIds.includes(r.id));
+    if (optedLive) {
+      pushNotification({
+        slotId: `live-room:${optedLive.id}`,
+        title: `Live Exam Alert: ${optedLive.examName}`,
+        message: `${optedLive.subject} (${optedLive.startTimeLabel} – ${optedLive.endTimeLabel} IST) — aapne is exam ka notification ON kiya hai.`,
+        timeWindow: `${optedLive.startTimeLabel} – ${optedLive.endTimeLabel}`,
+        subject: optedLive.category,
+        kind: "live",
+      });
+      return;
+    }
 
     if (!nextSlot) {
       pushNotification({
         slotId: "preview",
-        title: "Mock Test Notifications Active",
-        message: "You will be notified before every scheduled daily subject test.",
-        timeWindow: "Daily Alerts ON",
-        subject: "All Subjects",
+        title: "Koi Exam Alert Selected Nahi Hai",
+        message: "Live Arena ya Daily Timetable me jis exam ka Bell ON karenge, sirf usi ka notification aayega.",
+        timeWindow: "Selective Alerts",
+        subject: "Exam Alerts",
         kind: "reminder",
       });
       return;
@@ -1052,13 +1200,14 @@ export default function App() {
             candidateName={candidateName}
             browserPermission={browserPermission}
             notificationsEnabled={notifSettings.enabled}
+            notifiedRoomIds={notifiedLiveRoomIds}
             joiningRoomId={joiningRoomId}
             liveError={liveError}
             onChangeCandidateName={setCandidateName}
             onEnableNotifications={handleRequestBrowserPermission}
             onAppInstalled={handleAppInstalled}
             onJoinLiveExam={handleJoinLiveExam}
-            onBroadcastAlert={handleBroadcastLiveAlert}
+            onToggleRoomNotify={handleToggleRoomNotify}
             onCreateLiveExam={handleCreateLiveExam}
             onUpdateTimetable={handleUpdateLiveTimetable}
           />

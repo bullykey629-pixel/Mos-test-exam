@@ -2015,14 +2015,16 @@ async function startServer() {
       const asyncMode = Boolean(req.body?.async);
       const streamMode = Boolean(req.body?.stream);
 
-      if (room.paper) {
+      const liveQuestionCount = Math.max(100, Number(room.questionCount) || 100);
+
+      if (room.paper && room.paper.questions.length >= liveQuestionCount) {
         const readyPayload = { paper: room.paper, room: liveHub.toPublicRoom(room) };
         updateJobProgress(liveJobId, {
           status: "completed",
           percent: 100,
           stage: "Live paper ready!",
           completedQuestions: room.paper.questions.length,
-          totalQuestions: room.questionCount,
+          totalQuestions: liveQuestionCount,
           done: true,
           result: readyPayload,
         });
@@ -2041,7 +2043,7 @@ async function startServer() {
                 category: room.category,
                 subject: room.subject,
                 difficulty: "exam-level",
-                questionCount: room.questionCount,
+                questionCount: liveQuestionCount,
                 language: room.language,
                 marksPerQuestion: room.marksPerQuestion,
                 negativeMarking: room.negativeMarking,
@@ -2055,20 +2057,20 @@ async function startServer() {
                 category: room.category,
                 subject: room.subject,
                 difficulty: "exam-level",
-                questionCount: room.questionCount,
+                questionCount: liveQuestionCount,
                 language: room.language,
                 marksPerQuestion: room.marksPerQuestion,
                 negativeMarking: room.negativeMarking,
               });
             }
 
-            if (!normalized || normalized.questions.length === 0) {
+            if (!normalized || normalized.questions.length < liveQuestionCount) {
               normalized = generateFallbackExamPaper({
                 examName: room.examName,
                 category: room.category,
                 subject: room.subject,
                 difficulty: "exam-level",
-                questionCount: room.questionCount,
+                questionCount: liveQuestionCount,
                 language: room.language,
                 marksPerQuestion: room.marksPerQuestion,
                 negativeMarking: room.negativeMarking,
@@ -2176,8 +2178,8 @@ async function startServer() {
       examName,
       category = "Custom",
       subject = "Full Syllabus",
-      questionCount = 10,
-      durationMinutes = 15,
+      questionCount = 100,
+      durationMinutes = 90,
       marksPerQuestion = 2,
       negativeMarking = 0.5,
       startTime,
@@ -2186,7 +2188,7 @@ async function startServer() {
       strictTimetable = true,
       startTimeLabel = "LIVE NOW",
       endTimeLabel = "11:00 PM",
-      createdBy = "Most Test Host",
+      createdBy = "Mock Test Host",
     } = req.body ?? {};
 
     const cleanExam = typeof examName === "string" ? examName.trim() : "";
@@ -2204,8 +2206,8 @@ async function startServer() {
           : req.body?.language === "hindi"
             ? "hindi"
             : "bilingual",
-      questionCount: Math.max(5, Math.min(100, Number(questionCount) || 10)),
-      durationMinutes: Math.max(5, Math.min(180, Number(durationMinutes) || 15)),
+      questionCount: Math.max(100, Number(questionCount) || 100),
+      durationMinutes: Math.max(60, Math.min(180, Number(durationMinutes) || 90)),
       marksPerQuestion: Math.max(0.5, Number(marksPerQuestion) || 2),
       negativeMarking: Math.max(0, Number(negativeMarking) || 0),
       startTime: typeof startTime === "string" ? startTime.trim() : undefined,

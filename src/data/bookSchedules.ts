@@ -38,6 +38,47 @@ export function getCurrentMinutesOfDay(): number {
   return now.getHours() * 60 + now.getMinutes();
 }
 
+export function getISTClockParts(date = new Date()): {
+  dayOfWeek: number;
+  minutes: number;
+  dateKey: string;
+} {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  const weekdayStr = parts.find((p) => p.type === "weekday")?.value ?? "Sun";
+  const hourStr = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const minStr = parts.find((p) => p.type === "minute")?.value ?? "00";
+
+  const dayMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  const h = Number(hourStr) === 24 ? 0 : Number(hourStr) || 0;
+  const m = Number(minStr) || 0;
+  return {
+    dayOfWeek: dayMap[weekdayStr] ?? 0,
+    minutes: h * 60 + m,
+    dateKey: `${year}-${month}-${day}`,
+  };
+}
+
 export type SlotTimingStatus = "upcoming" | "live" | "completed" | "missed";
 
 export function getSlotTimingStatus(
@@ -393,6 +434,27 @@ export function loadNotificationLog(): NotificationLogItem[] {
 export function saveNotificationLog(items: NotificationLogItem[]): void {
   try {
     localStorage.setItem(NOTIF_LOG_KEY, JSON.stringify(items.slice(0, 30)));
+  } catch {
+    // ignore
+  }
+}
+
+const NOTIFIED_LIVE_ROOMS_KEY = "mosttest_notified_live_rooms_v1";
+
+export function loadNotifiedLiveRoomIds(): string[] {
+  try {
+    const raw = localStorage.getItem(NOTIFIED_LIVE_ROOMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveNotifiedLiveRoomIds(roomIds: string[]): void {
+  try {
+    localStorage.setItem(NOTIFIED_LIVE_ROOMS_KEY, JSON.stringify(Array.from(new Set(roomIds))));
   } catch {
     // ignore
   }

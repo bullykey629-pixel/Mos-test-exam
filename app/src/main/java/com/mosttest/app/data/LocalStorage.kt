@@ -27,6 +27,24 @@ class LocalStorage(context: Context) {
         prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
     }
 
+    fun loadNotifiedLiveRoomIds(): Set<String> {
+        val raw = prefs.getString(KEY_NOTIFIED_LIVE_ROOMS, null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length())
+                .mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun saveNotifiedLiveRoomIds(ids: Set<String>) {
+        val arr = JSONArray()
+        ids.filter { it.isNotBlank() }.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_NOTIFIED_LIVE_ROOMS, arr.toString()).apply()
+    }
+
     fun loadSavedUser(): SignedInAccount? {
         val email = prefs.getString(KEY_USER_EMAIL, null) ?: return null
         val name = prefs.getString(KEY_USER_NAME, "Student") ?: "Student"
@@ -362,6 +380,7 @@ class LocalStorage(context: Context) {
         private const val KEY_PAYMENTS = "payments_json"
         private const val KEY_SCHEDULE = "schedule_json"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+        private const val KEY_NOTIFIED_LIVE_ROOMS = "notified_live_rooms_json"
     }
 }
 

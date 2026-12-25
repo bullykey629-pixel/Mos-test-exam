@@ -22,6 +22,10 @@
         android:theme="@style/Theme.MostTest"
         android:usesCleartextTraffic="false">
 
+        <receiver
+            android:name=".data.ExamAlertReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

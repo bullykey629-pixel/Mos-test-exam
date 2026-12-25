@@ -7,6 +7,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -153,51 +156,51 @@ class MostTestApi {
         }
     }
 
-    suspend fun fetchLiveRooms(): List<LiveExamRoom> = withContext(Dispatchers.IO) {
-        if (!hasRemoteServer()) return@withContext LocalFallbackBank.defaultLiveRooms()
+    suspend fun fetchLiveHubSnapshot(): LiveHubSnapshot = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) {
+            return@withContext LiveHubSnapshot(LocalFallbackBank.defaultLiveRooms(), 184)
+        }
         try {
             val req = Request.Builder()
-                .url("$baseUrl/api/live-exams")
+                .url("$baseUrl/api/live-exams?_t=${System.currentTimeMillis()}")
                 .get()
                 .header("Accept", "application/json")
                 .build()
 
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@withContext LocalFallbackBank.defaultLiveRooms()
-                val arr = JSONObject(res.body?.string().orEmpty()).optJSONArray("rooms")
-                    ?: return@withContext LocalFallbackBank.defaultLiveRooms()
+                if (!res.isSuccessful) {
+                    return@withContext LiveHubSnapshot(LocalFallbackBank.defaultLiveRooms(), 184)
+                }
+                val root = JSONObject(res.body?.string().orEmpty())
+                val arr = root.optJSONArray("rooms")
+                    ?: return@withContext LiveHubSnapshot(LocalFallbackBank.defaultLiveRooms(), 184)
                 val list = mutableListOf<LiveExamRoom>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    list.add(
-                        LiveExamRoom(
-                            id = obj.optString("id", "live-$i"),
-                            examName = obj.optString("examName", "Live Mock Test"),
-                            category = obj.optString("category", "All Exams"),
-                            subject = obj.optString("subject", "Full Syllabus"),
-                            questionCount = obj.optInt("questionCount", 25),
-                            durationMinutes = obj.optInt("durationMinutes", 30),
-                            status = obj.optString("status", "live").uppercase(),
-                            startTimeLabel = obj.optString("startTimeLabel", "09:00 AM"),
-                            endTimeLabel = obj.optString("endTimeLabel", "11:00 PM"),
-                            marksPerQuestion = obj.optDouble("marksPerQuestion", 2.0),
-                            negativeMarking = obj.optDouble("negativeMarking", 0.5),
-                            activeLearners = obj.optInt("activeCandidates", obj.optInt("participantCount", 120 + i * 35))
-                        )
-                    )
+                    list.add(parseLiveRoom(obj, i))
                 }
-                if (list.isNotEmpty()) list else LocalFallbackBank.defaultLiveRooms()
+                val rooms = if (list.isNotEmpty()) list else LocalFallbackBank.defaultLiveRooms()
+                val online = root.optInt("onlineUsers", 1).coerceAtLeast(1)
+                LiveHubSnapshot(rooms, online)
             }
         } catch (_: Exception) {
-            LocalFallbackBank.defaultLiveRooms()
+            LiveHubSnapshot(LocalFallbackBank.defaultLiveRooms(), 184)
         }
     }
 
+    suspend fun fetchLiveRooms(): List<LiveExamRoom> = fetchLiveHubSnapshot().rooms
+
     suspend fun startLiveRoom(room: LiveExamRoom, language: ExamLanguage): ExamPaper =
         withContext(Dispatchers.IO) {
-            if (!hasRemoteServer()) {
-                return@withContext LocalFallbackBank.generatePaper(
-                    room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking
+            if (!hasRemoteServer() || room.id.startsWith("live-local-")) {
+                return@withContext generateExam(
+                    examName = room.examName,
+                    category = room.category,
+                    subject = room.subject,
+                    questionCount = room.questionCount,
+                    language = language,
+                    marksPerQuestion = room.marksPerQuestion,
+                    negativeMarking = room.negativeMarking
                 )
             }
             try {
@@ -222,6 +225,282 @@ class MostTestApi {
                 LocalFallbackBank.generatePaper(room.examName, room.category, room.questionCount, language, room.subject, room.marksPerQuestion, room.negativeMarking)
             }
         }
+
+    suspend fun createAndBroadcastLiveRoom(
+        examName: String,
+        category: String,
+        subject: String,
+        language: ExamLanguage,
+        questionCount: Int,
+        durationMinutes: Int,
+        startTime: String,
+        endTime: String,
+        daysOfWeek: List<Int> = listOf(0, 1, 2, 3, 4, 5, 6),
+        strictTimetable: Boolean,
+        createdBy: String,
+        marksPerQuestion: Double = 2.0,
+        negativeMarking: Double = 0.5
+    ): Result<Pair<LiveExamRoom, NotificationLogItem?>> = withContext(Dispatchers.IO) {
+        val localRoom = LiveExamRoom(
+            id = "live-local-${System.currentTimeMillis()}",
+            examName = examName,
+            category = category.ifBlank { "Custom" },
+            subject = subject.ifBlank { "Full Syllabus" },
+            questionCount = questionCount,
+            durationMinutes = durationMinutes,
+            status = "LIVE",
+            startTime = startTime,
+            endTime = endTime,
+            startTimeLabel = "LIVE NOW",
+            endTimeLabel = endTime,
+            daysOfWeek = daysOfWeek,
+            scheduleLabel = "Daily",
+            strictTimetable = strictTimetable,
+            marksPerQuestion = marksPerQuestion,
+            negativeMarking = negativeMarking,
+            activeLearners = 1
+        )
+        if (!hasRemoteServer()) {
+            return@withContext Result.success(localRoom to null)
+        }
+        try {
+            val payload = JSONObject()
+                .put("examName", examName)
+                .put("category", category.ifBlank { "Custom" })
+                .put("subject", subject.ifBlank { "Full Syllabus" })
+                .put("language", language.apiValue)
+                .put("questionCount", questionCount)
+                .put("durationMinutes", durationMinutes)
+                .put("marksPerQuestion", marksPerQuestion)
+                .put("negativeMarking", negativeMarking)
+                .put("startTime", startTime)
+                .put("endTime", endTime)
+                .put("daysOfWeek", JSONArray(daysOfWeek))
+                .put("strictTimetable", strictTimetable)
+                .put("createdBy", createdBy.ifBlank { "Mock Test Host" })
+
+            val req = Request.Builder()
+                .url("$baseUrl/api/live-exams/broadcast")
+                .post(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .build()
+
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val obj = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (!res.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException(obj.optString("error").ifBlank { "Failed to launch live room (HTTP ${res.code})" })
+                    )
+                }
+                val roomObj = obj.optJSONObject("room")
+                val notifObj = obj.optJSONObject("notification")
+                val parsedRoom = if (roomObj != null) parseLiveRoom(roomObj, 0) else localRoom
+                val parsedNotif = notifObj?.let { parseLiveNotification(it) }
+                Result.success(parsedRoom to parsedNotif)
+            }
+        } catch (_: Exception) {
+            Result.success(localRoom to null)
+        }
+    }
+
+    suspend fun updateLiveRoomTimetable(
+        roomId: String,
+        startTime: String,
+        endTime: String,
+        daysOfWeek: List<Int>,
+        strictTimetable: Boolean
+    ): Result<LiveExamRoom> = withContext(Dispatchers.IO) {
+        if (!hasRemoteServer()) {
+            return@withContext Result.failure(IllegalStateException("Server URL is not configured."))
+        }
+        try {
+            val payload = JSONObject()
+                .put("startTime", startTime)
+                .put("endTime", endTime)
+                .put("daysOfWeek", JSONArray(daysOfWeek))
+                .put("strictTimetable", strictTimetable)
+
+            val req = Request.Builder()
+                .url("$baseUrl/api/live-exams/$roomId/timetable")
+                .put(payload.toString().toRequestBody(jsonType))
+                .header("Accept", "application/json")
+                .build()
+
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val obj = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (!res.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException(obj.optString("error").ifBlank { "Failed to update timetable (HTTP ${res.code})" })
+                    )
+                }
+                val roomObj = obj.optJSONObject("room")
+                    ?: return@withContext Result.failure(IllegalStateException("Invalid room response"))
+                Result.success(parseLiveRoom(roomObj, 0))
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.localizedMessage ?: "Network error updating timetable."))
+        }
+    }
+
+    suspend fun broadcastLiveRoomAlert(roomId: String): Result<NotificationLogItem> =
+        withContext(Dispatchers.IO) {
+            if (!hasRemoteServer()) {
+                return@withContext Result.failure(IllegalStateException("Server URL is not configured."))
+            }
+            try {
+                val req = Request.Builder()
+                    .url("$baseUrl/api/live-exams/$roomId/notify")
+                    .post("{}".toRequestBody(jsonType))
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    val obj = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                    if (!res.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException(obj.optString("error").ifBlank { "Failed to send alert (HTTP ${res.code})" })
+                        )
+                    }
+                    val notifObj = obj.optJSONObject("notification")
+                        ?: return@withContext Result.failure(IllegalStateException("No notification payload"))
+                    Result.success(parseLiveNotification(notifObj))
+                }
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException(e.localizedMessage ?: "Network error sending alert."))
+            }
+        }
+
+    fun connectLiveWebSocket(
+        onInit: (rooms: List<LiveExamRoom>, onlineUsers: Int) -> Unit,
+        onRoomUpdated: (LiveExamRoom) -> Unit,
+        onLeaderboardUpdated: (roomId: String, leaderboard: List<LiveLeaderboardEntry>, totalSubmissions: Int) -> Unit,
+        onPresenceUpdate: (onlineUsers: Int) -> Unit,
+        onNotification: (NotificationLogItem) -> Unit,
+        onConnectionChanged: (Boolean) -> Unit
+    ): WebSocket? {
+        if (!hasRemoteServer()) return null
+        val wsBase = baseUrl
+            .replaceFirst("https://", "wss://")
+            .replaceFirst("http://", "ws://")
+        val req = Request.Builder()
+            .url("$wsBase/ws/live-exams")
+            .build()
+
+        return client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                onConnectionChanged(true)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val msg = JSONObject(text)
+                    when (msg.optString("type")) {
+                        "live:init" -> {
+                            val arr = msg.optJSONArray("rooms") ?: JSONArray()
+                            val list = (0 until arr.length()).mapNotNull { i ->
+                                arr.optJSONObject(i)?.let { parseLiveRoom(it, i) }
+                            }
+                            onInit(list, msg.optInt("onlineUsers", 1).coerceAtLeast(1))
+                        }
+                        "presence:update" -> {
+                            onPresenceUpdate(msg.optInt("onlineUsers", 1).coerceAtLeast(1))
+                        }
+                        "live:room_updated" -> {
+                            msg.optJSONObject("room")?.let { onRoomUpdated(parseLiveRoom(it, 0)) }
+                        }
+                        "live:leaderboard_updated" -> {
+                            val roomId = msg.optString("roomId")
+                            if (roomId.isNotBlank()) {
+                                val board = parseLeaderboard(msg.optJSONArray("leaderboard"))
+                                val totalSub = msg.optInt("totalSubmissions", board.size)
+                                onLeaderboardUpdated(roomId, board, totalSub)
+                            }
+                        }
+                        "live:notification" -> {
+                            msg.optJSONObject("notification")?.let {
+                                onNotification(parseLiveNotification(it))
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Ignore malformed WebSocket frames
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                onConnectionChanged(false)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                onConnectionChanged(false)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                onConnectionChanged(false)
+            }
+        })
+    }
+
+    private fun parseLiveRoom(obj: JSONObject, index: Int): LiveExamRoom {
+        val daysArr = obj.optJSONArray("daysOfWeek")
+        val days = if (daysArr != null && daysArr.length() > 0) {
+            (0 until daysArr.length()).map { daysArr.optInt(it) }.distinct().sorted()
+        } else {
+            listOf(0, 1, 2, 3, 4, 5, 6)
+        }
+        return LiveExamRoom(
+            id = obj.optString("id", "live-$index"),
+            examName = obj.optString("examName", "Live Mock Test"),
+            category = obj.optString("category", "All Exams"),
+            subject = obj.optString("subject", "Full Syllabus"),
+            questionCount = obj.optInt("questionCount", 25),
+            durationMinutes = obj.optInt("durationMinutes", 30),
+            status = obj.optString("status", "live").uppercase(),
+            startTime = obj.optString("startTime", "09:00"),
+            endTime = obj.optString("endTime", "23:00"),
+            startTimeLabel = obj.optString("startTimeLabel", "09:00 AM"),
+            endTimeLabel = obj.optString("endTimeLabel", "11:00 PM"),
+            daysOfWeek = days,
+            scheduleLabel = obj.optString("scheduleLabel", "Daily"),
+            strictTimetable = obj.optBoolean("strictTimetable", true),
+            marksPerQuestion = obj.optDouble("marksPerQuestion", 2.0),
+            negativeMarking = obj.optDouble("negativeMarking", 0.5),
+            activeLearners = obj.optInt("activeCandidates", obj.optInt("participantCount", 120 + index * 35)),
+            totalSubmissions = obj.optInt("totalSubmissions", 0),
+            leaderboard = parseLeaderboard(obj.optJSONArray("leaderboard"))
+        )
+    }
+
+    private fun parseLeaderboard(arr: JSONArray?): List<LiveLeaderboardEntry> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { idx ->
+            val e = arr.optJSONObject(idx) ?: return@mapNotNull null
+            LiveLeaderboardEntry(
+                id = e.optString("id", "lb-$idx"),
+                candidateName = e.optString("candidateName", "Student"),
+                score = e.optDouble("score", 0.0),
+                maxScore = e.optDouble("maxScore", 0.0),
+                accuracyPercent = e.optInt("accuracyPercent", 0),
+                timeTakenSeconds = e.optInt("timeTakenSeconds", 0),
+                submittedAt = e.optString("submittedAt", "")
+            )
+        }
+    }
+
+    private fun parseLiveNotification(obj: JSONObject): NotificationLogItem =
+        NotificationLogItem(
+            id = obj.optString("id", "notif-${System.currentTimeMillis()}"),
+            roomId = obj.optString("roomId").takeIf { it.isNotBlank() },
+            title = obj.optString("title", "Live Test Alert"),
+            message = obj.optString("message", "A live exam is open now!"),
+            timeWindow = obj.optString("timeWindow", "Live Now"),
+            category = obj.optString("category", "Live Exam"),
+            kind = "live",
+            read = false
+        )
 
     suspend fun submitLiveResult(
         roomId: String,

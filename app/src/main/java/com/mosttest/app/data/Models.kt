@@ -55,6 +55,16 @@ data class StateJobGroup(
     val exams: List<StateExamOption>
 )
 
+data class LiveLeaderboardEntry(
+    val id: String,
+    val candidateName: String,
+    val score: Double,
+    val maxScore: Double,
+    val accuracyPercent: Int,
+    val timeTakenSeconds: Int,
+    val submittedAt: String = ""
+)
+
 data class LiveExamRoom(
     val id: String,
     val examName: String,
@@ -63,11 +73,78 @@ data class LiveExamRoom(
     val questionCount: Int,
     val durationMinutes: Int,
     val status: String,
+    val startTime: String = "09:00",
+    val endTime: String = "23:00",
     val startTimeLabel: String = "09:00 AM",
     val endTimeLabel: String = "11:00 PM",
+    val daysOfWeek: List<Int> = listOf(0, 1, 2, 3, 4, 5, 6),
+    val scheduleLabel: String = "Daily",
+    val strictTimetable: Boolean = true,
     val marksPerQuestion: Double = 2.0,
     val negativeMarking: Double = 0.5,
-    val activeLearners: Int = 128
+    val activeLearners: Int = 128,
+    val totalSubmissions: Int = 0,
+    val leaderboard: List<LiveLeaderboardEntry> = emptyList()
+) {
+    fun computeIstStatus(istDay: Int, istMinutes: Int): String {
+        if (!strictTimetable) return "LIVE"
+        val days = daysOfWeek.ifEmpty { listOf(0, 1, 2, 3, 4, 5, 6) }
+        if (!days.contains(istDay)) return "UPCOMING"
+        val startMin = NotificationHelper.parseHHMMToMinutes(startTime) ?: return status.uppercase()
+        val endMin = NotificationHelper.parseHHMMToMinutes(endTime) ?: return status.uppercase()
+        return when {
+            endMin > startMin -> when {
+                istMinutes in startMin until endMin -> "LIVE"
+                istMinutes < startMin -> "UPCOMING"
+                else -> "ENDED"
+            }
+            endMin < startMin -> {
+                if (istMinutes >= startMin || istMinutes < endMin) "LIVE" else "UPCOMING"
+            }
+            else -> "LIVE"
+        }
+    }
+
+    fun countdownLabel(computedStatus: String, istDay: Int, istMinutes: Int): String {
+        if (!strictTimetable) return "Open anytime"
+        val days = daysOfWeek.ifEmpty { listOf(0, 1, 2, 3, 4, 5, 6) }
+        val startMin = NotificationHelper.parseHHMMToMinutes(startTime) ?: return scheduleLabel
+        val endMin = NotificationHelper.parseHHMMToMinutes(endTime) ?: return scheduleLabel
+        return when (computedStatus) {
+            "LIVE" -> {
+                val remaining = when {
+                    endMin > startMin -> endMin - istMinutes
+                    istMinutes >= startMin -> 24 * 60 - istMinutes + endMin
+                    else -> endMin - istMinutes
+                }
+                "Ends in ${NotificationHelper.formatMinutesGap(remaining)}"
+            }
+            "UPCOMING" -> {
+                if (days.contains(istDay) && startMin > istMinutes) {
+                    "Starts in ${NotificationHelper.formatMinutesGap(startMin - istMinutes)}"
+                } else {
+                    "Scheduled $scheduleLabel"
+                }
+            }
+            else -> "Next slot $startTimeLabel IST"
+        }
+    }
+}
+
+data class NotificationLogItem(
+    val id: String,
+    val roomId: String? = null,
+    val title: String,
+    val message: String,
+    val timeWindow: String,
+    val category: String,
+    val kind: String = "live",
+    val read: Boolean = false
+)
+
+data class LiveHubSnapshot(
+    val rooms: List<LiveExamRoom>,
+    val onlineUsers: Int
 )
 
 data class ScheduledTestSlot(

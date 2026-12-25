@@ -31,6 +31,10 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Sensors
@@ -50,6 +54,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +76,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mosttest.app.data.ActiveSubscription
 import com.mosttest.app.data.MainNavTab
+import com.mosttest.app.data.NotificationLogItem
 import com.mosttest.app.data.SignedInAccount
 import com.mosttest.app.data.SubscriptionPaymentEntry
 import com.mosttest.app.data.SubscriptionPlanOption
@@ -98,6 +104,9 @@ fun MostTestTopBar(
     title: String,
     passLabel: String,
     hasActivePass: Boolean,
+    unreadAlertsCount: Int = 0,
+    notificationsEnabled: Boolean = true,
+    onAlertsClick: () -> Unit = {},
     onLogoClick: () -> Unit,
     onPassClick: () -> Unit
 ) {
@@ -130,6 +139,46 @@ fun MostTestTopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Box {
+                    Surface(
+                        color = if (notificationsEnabled) BrandBlueTint else SurfaceBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (notificationsEnabled) BrandBlue.copy(alpha = 0.25f) else BorderSoft),
+                        modifier = Modifier.clickable { onAlertsClick() }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (notificationsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                                contentDescription = "Live Notifications",
+                                tint = if (notificationsEnabled) BrandBlue else TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (unreadAlertsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BrandRed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (unreadAlertsCount > 9) "9+" else "$unreadAlertsCount",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.width(8.dp))
@@ -1074,6 +1123,248 @@ fun LoadingOverlay(message: String) {
                     color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun InAppNotificationBanner(
+    item: NotificationLogItem,
+    onActionClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = BrandNavy),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, BrandSky.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BrandEmerald.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = Color(0xFF6EE7B7),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${item.timeWindow} · ${item.category}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandSky
+                        )
+                        Text(
+                            text = item.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = item.message,
+                            fontSize = 12.sp,
+                            color = Color(0xFFCBD5E1),
+                            lineHeight = 16.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Dismiss", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                }
+                Spacer(Modifier.width(6.dp))
+                Button(
+                    onClick = onActionClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandEmerald),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (item.roomId != null) "Join Live Test" else "Open Live", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotificationCenterDialog(
+    notificationsEnabled: Boolean,
+    hasOsPermission: Boolean,
+    notifications: List<NotificationLogItem>,
+    onEnableOrToggleAlerts: (Boolean) -> Unit,
+    onSendTestAlert: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenRoomFromNotif: (NotificationLogItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(22.dp))
+                        Column {
+                            Text("Live Exam & Daily Alerts", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("जब कोई Live Test चलेगा तब तुरंत अलर्ट मिलेगा", fontSize = 11.sp, color = TextMuted)
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextMuted)
+                    }
+                }
+
+                Surface(
+                    color = if (notificationsEnabled && hasOsPermission) BrandEmeraldSoft else BrandAmberSoft,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (notificationsEnabled && hasOsPermission) BrandEmeraldBorder else BrandAmber.copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    !notificationsEnabled -> "Live Notifications OFF"
+                                    !hasOsPermission -> "Phone Notification Permission Needed"
+                                    else -> "Live Notifications Active"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (hasOsPermission) "Live exam open hote hi phone par notification aayega."
+                                else "On karne par Android notification permission allow karein.",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = notificationsEnabled && hasOsPermission,
+                            onCheckedChange = { onEnableOrToggleAlerts(it) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSendTestAlert,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Notifications, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Check Live Alert", fontSize = 12.sp)
+                    }
+                    if (notifications.isNotEmpty()) {
+                        TextButton(onClick = onClearAll) {
+                            Text("Clear All", fontSize = 12.sp, color = BrandRed)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = BorderSoft)
+
+                if (notifications.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Notifications, contentDescription = null, tint = TextSubtle, modifier = Modifier.size(30.dp))
+                        Text("Abhi koi naya alert nahi hai", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
+                        Text("Live section khulte hi ya test start hote hi alerts yahan aur status bar me dikhenge.", fontSize = 11.sp, color = TextMuted, textAlign = TextAlign.Center)
+                    }
+                } else {
+                    notifications.take(12).forEach { notif ->
+                        Surface(
+                            color = SurfaceBg,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderSoft),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenRoomFromNotif(notif) }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("${notif.timeWindow} · ${notif.category}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
+                                    Text("OPEN →", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = BrandEmerald)
+                                }
+                                Text(notif.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                Text(notif.message, fontSize = 12.sp, color = TextSecondary, lineHeight = 16.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

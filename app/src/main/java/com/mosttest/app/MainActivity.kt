@@ -1,9 +1,12 @@
 package com.mosttest.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateOf
+import com.mosttest.app.data.NotificationHelper
 import com.mosttest.app.ui.MostTestApp
 import com.mosttest.app.ui.MostTestTheme
 import com.razorpay.Checkout
@@ -21,8 +24,12 @@ object RazorpayCheckoutBridge {
 }
 
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
+    private val deepLinkTabState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotificationHelper.ensureChannel(applicationContext)
+        deepLinkTabState.value = intent?.getStringExtra(NotificationHelper.EXTRA_TARGET_TAB)
         try {
             Checkout.preload(applicationContext)
         } catch (_: Exception) {
@@ -31,8 +38,20 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         enableEdgeToEdge()
         setContent {
             MostTestTheme {
-                MostTestApp()
+                MostTestApp(
+                    requestedTabName = deepLinkTabState.value,
+                    onConsumeRequestedTab = { deepLinkTabState.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val tab = intent.getStringExtra(NotificationHelper.EXTRA_TARGET_TAB)
+        if (!tab.isNullOrBlank()) {
+            deepLinkTabState.value = tab
         }
     }
 
